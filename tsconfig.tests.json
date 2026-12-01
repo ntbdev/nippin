@@ -1,0 +1,29 @@
+{
+  // The tests, the rehearsal and the adversarial run, type-checked.
+  // The main tsconfig's `**/*.ts` does not match `.mts`.
+  // Same strictness as the app; Node's types instead of the
+  // browser's where the two differ; no Next plugin. `npm run typecheck` runs
+  // both configs; `npm test` runs it first.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "incremental": false,
+    "plugins": [],
+    "types": ["node"],
+    // the tests are run by Node with its type stripping: syntax that can be
+    // erased only, which `erasableSyntaxOnly` holds them to, and imports that
+    // say what is a type (`verbatimModuleSyntax`)
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true
+  },
+  "include": [
+    "tests/**/*.mts",
+    "rehearsal/*.mts",
+    "lib/**/*.ts",
+    "lib/**/*.tsx"
+  ],
+  "exclude": [
+    "node_modules",
+    "ops"
+  ]
+}

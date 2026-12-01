@@ -1,0 +1,51 @@
+{
+  "name": "nippin-launchpad",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "NEXT_TELEMETRY_DISABLED=1 next dev",
+    "test": "npm run typecheck && node tests/run.mjs --all && npm run validate && npm run burn:test && npm run test:registry && node install-check.mjs",
+    "typecheck": "tsc --noEmit -p . && tsc --noEmit -p tsconfig.tests.json",
+    "stress": "node tests/run.mjs stress1-inputs stress2-curve stress3-validation stress5-names stress7-metadata stress6-burn",
+    "stress:names": "node tests/run.mjs stress5-names",
+    "stress:metadata": "node tests/run.mjs stress7-metadata",
+    "stress:burn": "node tests/run.mjs stress6-burn",
+    "test:differential": "node tests/run.mjs differential",
+    "test:tx": "node tests/run.mjs tx-plumbing.test",
+    "burn:test": "cd burn-program && cargo test --manifest-path programs/nippin-burn/Cargo.toml --features no-entrypoint",
+    "test:registry": "cd burn-program && cargo test --manifest-path programs/nippin-registry/Cargo.toml --features no-entrypoint",
+    "install-check": "node install-check.mjs",
+    "validate": "node scripts/build.mjs && node scripts/verify.mjs && node scripts/compare.mjs",
+    "verify:binary": "node scripts/verify-binary.mjs",
+    "rehearsal:attack": "node --experimental-strip-types rehearsal/attack.mts"
+  },
+  "dependencies": {
+    "@ardrive/turbo-sdk": "^2.1.2",
+    "@meteora-ag/cp-amm-sdk": "^1.5.1",
+    "@meteora-ag/dynamic-bonding-curve-sdk": "^2.0.0",
+    "@noble/hashes": "^1.8.0",
+    "@pump-fun/pump-swap-sdk": "^2.2.0",
+    "@solana/spl-token": "^0.4.14",
+    "@solana/wallet-adapter-react": "^0.15.40",
+    "@solana/wallet-adapter-react-ui": "^0.9.39",
+    "@solana/wallet-adapter-phantom": "^0.9.30",
+    "@solana/wallet-adapter-solflare": "^0.6.34",
+    "@solana/web3.js": "^1.98.4",
+    "bn.js": "^5.2.5",
+    "bs58": "^5.0.0",
+    "decimal.js": "^10.6.0",
+    "next": "^16.4.6",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@solana/wallet-adapter-base": "^0.9.27",
+    "@types/bn.js": "^5.2.0",
+    "@types/node": "^22.20.5",
+    "@types/react": "^19.3.0",
+    "typescript": "^5.9.3"
+  },
+  "overrides": {
+    "@solana/wallet-adapter-react": "^0.15.40"
+  }
+}

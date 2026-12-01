@@ -1,0 +1,25 @@
+# The hostile wrapper: a throwaway program that calls the money program's `reward_trade` by
+# CPI, N times, from one top-level instruction. The money program refuses every CPI'd reward
+# with 7021. Built by hand before a run (rehearsal/README.md, step 8b: `cargo-build-sbf
+# --tools-version v1.57 --arch v3` into its own target dir, a throwaway key,
+# `REHEARSAL_WRAPPER` exported); the rewards phase and attack section 8 skip the case when the
+# variable is unset. Never deployed anywhere but a local validator. The count `n` is the LAST
+# byte of the instruction data, so the harness can put the reward discriminator in front of it.
+[package]
+name = "reward-cpi-wrap"
+version = "1.0.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+name = "reward_cpi_wrap"
+
+[dependencies]
+solana-program = "=5.2.0"
+
+[profile.release]
+overflow-checks = true
+lto = "fat"
+codegen-units = 1
+
+[workspace]
