@@ -1,0 +1,33 @@
+# Packages and build output. All of it can be regenerated from
+# package.json and package-lock.json, so none of it belongs in the
+# repository.
+node_modules/
+.next/
+out/
+tsconfig.tsbuildinfo
+
+# The Rust build output of the burn program. Large, and — this is the
+# part that matters — target/deploy/ holds
+# nippin_burn-keypair.json, which is a PRIVATE KEY: the keypair
+# cargo-build-sbf generated for the program's own address. It must never
+# be committed. The last line of this block names it again so that a
+# narrower ignore rule added later cannot accidentally let it through.
+burn-program/target/
+rehearsal/attack-wrapper/target/
+ops/throwaway/target/
+**/deploy/*-keypair.json
+
+# Credentials. The .env.local.example template is versioned, this is not.
+# Among other things it holds the RPC URL, and with a paid provider that
+# URL contains an API key.
+.env.local
+
+# What a rehearsal and the config script leave in the tree by default:
+# the validator's ledger, the throwaway keys and the state file of
+# rehearsal/rehearsal.mts (it carries the secret key of the mint of the
+# token its `usdc` phase launches), and the record create-configs.mjs
+# writes where it is run.
+rehearsal/ledger/
+rehearsal/keys/
+rehearsal/state.json
+configs-created.*.json
