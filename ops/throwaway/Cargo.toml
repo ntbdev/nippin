@@ -1,0 +1,31 @@
+# The throwaway program of docs/launch-checklist.md, section A.5: the rehearsal that proves the three devices of the
+# smart-contract multisig on mainnet BEFORE the launch — deployed, handed to vault 0, upgraded once through Squads, closed
+# again. It does nothing: every call ends with the custom error that is its version (1; 2 when built with `--features v2`,
+# which is the "new binary" of the upgrade). No dependency, no account read, no state — 544 bytes.
+#
+#   (cd ops/throwaway && CARGO_TARGET_DIR=~/throwaway-v1 cargo-build-sbf --tools-version v1.57 --arch v3)
+#   (cd ops/throwaway && CARGO_TARGET_DIR=~/throwaway-v2 cargo-build-sbf --tools-version v1.57 --arch v3 --features v2)
+#
+# Both hashes are recorded in docs/binaries.sha; `node ops/throwaway.mjs <PROGRAM_ID>` reads a deployed program against
+# them, and builds the Close for the Squads transaction builder for nothing but these two binaries. Build into a target
+# directory OUTSIDE the tree, as above: cargo-build-sbf writes a program keypair beside the binary.
+# (A build left in ops/throwaway/target all the same is ignored by git, left out of the zip and not read by the gate's scan,
+# as the other two build folders are.)
+[package]
+name = "throwaway"
+version = "1.0.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib"]
+
+[features]
+v2 = []
+
+[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+
+[workspace]
