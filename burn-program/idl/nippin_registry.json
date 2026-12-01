@@ -1,0 +1,400 @@
+{
+  "address": "AcKdXKJohUHzgmtBFzRLErRztxE2YarpUVroFkXrhsrg",
+  "metadata": {
+    "name": "nippin_registry",
+    "version": "1.0.0",
+    "spec": "0.1.0"
+  },
+  "instructions": [
+    {
+      "name": "initialize_registry",
+      "discriminator": [
+        189,
+        181,
+        20,
+        17,
+        174,
+        57,
+        249,
+        59
+      ],
+      "accounts": [
+        {
+          "name": "payer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "root",
+          "writable": true
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "open_chunk",
+      "discriminator": [
+        155,
+        75,
+        98,
+        161,
+        7,
+        120,
+        134,
+        140
+      ],
+      "accounts": [
+        {
+          "name": "payer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "root",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  111,
+                  111,
+                  116
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "config"
+        },
+        {
+          "name": "index",
+          "writable": true
+        },
+        {
+          "name": "previous_registry_page"
+        },
+        {
+          "name": "registry_page",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  101,
+                  103,
+                  105,
+                  115,
+                  116,
+                  114,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "config"
+              },
+              {
+                "kind": "arg",
+                "path": "chunk"
+              }
+            ]
+          }
+        },
+        {
+          "name": "meter_page",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  101,
+                  116,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "config"
+              },
+              {
+                "kind": "arg",
+                "path": "chunk"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "chunk",
+          "type": "u16"
+        }
+      ]
+    },
+    {
+      "name": "record_position",
+      "discriminator": [
+        121,
+        236,
+        13,
+        250,
+        155,
+        214,
+        140,
+        173
+      ],
+      "accounts": [
+        {
+          "name": "pool"
+        },
+        {
+          "name": "marker"
+        },
+        {
+          "name": "registry_page",
+          "writable": true
+        },
+        {
+          "name": "position"
+        },
+        {
+          "name": "position_nft_account"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "register",
+      "discriminator": [
+        211,
+        124,
+        67,
+        15,
+        211,
+        194,
+        178,
+        240
+      ],
+      "accounts": [
+        {
+          "name": "payer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "root",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  111,
+                  111,
+                  116
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "pool"
+        },
+        {
+          "name": "index",
+          "writable": true
+        },
+        {
+          "name": "registry_page",
+          "writable": true
+        },
+        {
+          "name": "meter_page",
+          "writable": true
+        },
+        {
+          "name": "marker",
+          "writable": true
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "touch",
+      "discriminator": [
+        80,
+        157,
+        106,
+        220,
+        181,
+        72,
+        101,
+        81
+      ],
+      "accounts": [
+        {
+          "name": "pool"
+        },
+        {
+          "name": "marker"
+        },
+        {
+          "name": "meter_page",
+          "writable": true
+        }
+      ],
+      "args": []
+    }
+  ],
+  "accounts": [
+    {
+      "name": "RegistryRoot",
+      "discriminator": [
+        41,
+        63,
+        56,
+        95,
+        151,
+        58,
+        221,
+        79
+      ]
+    }
+  ],
+  "errors": [
+    {
+      "code": 7500,
+      "name": "UnknownConfig",
+      "msg": "that config is not one of the two this program lists"
+    },
+    {
+      "code": 7501,
+      "name": "NotAPool",
+      "msg": "the account is not a DBC pool"
+    },
+    {
+      "code": 7502,
+      "name": "WrongPda",
+      "msg": "the account is not the expected PDA of this program"
+    },
+    {
+      "code": 7503,
+      "name": "ChunkFull",
+      "msg": "the current chunk is full; open the next one first"
+    },
+    {
+      "code": 7504,
+      "name": "ChunkNotNext",
+      "msg": "a chunk can only be opened as the one after the current"
+    },
+    {
+      "code": 7505,
+      "name": "ChunkNotFull",
+      "msg": "the previous chunk is not full yet"
+    },
+    {
+      "code": 7506,
+      "name": "PagesOutOfStep",
+      "msg": "the cold and the hot page of this chunk hold different counts"
+    },
+    {
+      "code": 7507,
+      "name": "NotRegistered",
+      "msg": "the pool has no marker in this registry"
+    },
+    {
+      "code": 7508,
+      "name": "RowOutOfRange",
+      "msg": "the marker points past the page's rows"
+    },
+    {
+      "code": 7509,
+      "name": "NotMigrated",
+      "msg": "the pool has not migrated"
+    },
+    {
+      "code": 7510,
+      "name": "WrongPosition",
+      "msg": "not a DAMM v2 position of this pool held by the claimer"
+    },
+    {
+      "code": 7511,
+      "name": "PositionNotBetter",
+      "msg": "the position holds no more permanently locked liquidity than the row already records"
+    },
+    {
+      "code": 7512,
+      "name": "DammPoolMissing",
+      "msg": "a migrated pool needs its DAMM v2 pool as the remaining account"
+    },
+    {
+      "code": 7513,
+      "name": "WrongDammPool",
+      "msg": "the account is not the DAMM v2 pool this token migrated to"
+    }
+  ],
+  "types": [
+    {
+      "name": "RegistryRoot",
+      "serialization": "bytemuck",
+      "repr": {
+        "kind": "c"
+      },
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "schema",
+            "type": "u8"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "_pad",
+            "type": {
+              "array": [
+                "u8",
+                6
+              ]
+            }
+          },
+          {
+            "name": "pools_registered",
+            "type": "u64"
+          },
+          {
+            "name": "chunks_opened",
+            "type": "u64"
+          },
+          {
+            "name": "created_unix",
+            "type": "i64"
+          }
+        ]
+      }
+    }
+  ]
+}

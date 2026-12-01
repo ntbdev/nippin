@@ -1,0 +1,703 @@
+/*
+ * The app's look: a blocky game — candy colours, panels with a hard
+ * outline and an offset shadow, a chunky display face for headings
+ * and buttons, a round body face. Fonts are self-hosted (OFL,
+ * `public/fonts/`, licences beside them) — the CSP allows `font-src
+ * 'self' data:` and nothing else.
+ *
+ * Everything that gives the look its colour is a variable on :root.
+ *
+ * The gate (`components/Gate.tsx`) stands outside this look: the logo
+ * large on black, as the logo is drawn, and the fine print in a plain
+ * white window set in the system font, one button.
+ */
+
+/* The @font-face rules stand in `app/layout.tsx` (<style> in the head) with
+   page-relative URLs (`./fonts/…`): every page of the export sits at the
+   root, so the same path holds from every page — a url() in this file would
+   be rewritten by the bundler to a `/_next/…` path that breaks under a
+   gateway's `/<txid>/`. */
+
+/* ===== The look: candy panels on a pale ground ===== */
+:root {
+    --page-bg: #faf6fb;            /* a very light pink */
+    --surface: #ffffff;
+    --surface-2: #fde6f2;
+    --border: #1b1322;             /* the ink: every outline */
+    --line: #1b1322;               /* the hard shadows */
+    --text: #1b1322;
+    --muted: #6b5a78;
+    --accent: #e6007e;             /* links, "ok", the stars: the logo's magenta */
+    --accent-dim: #ffd1ea;         /* the pale pink behind a hovered pill */
+    --danger: #d9214f;
+    --warn: #8f5600;   /* 6.0 to 1 on white */
+    --warn-edge: #ffc928;
+    --top-bg: rgba(250, 246, 251, .92);
+    --card-shadow: 6px 6px 0 var(--line);
+    --shadow-sm: 4px 4px 0 var(--line);
+    --btn: #ffc928; --btn-ink: #1b1322; --btn-deep: #f0a500; --btn-light: #fff3b0;
+    --ghost: #ffffff; --ghost-ink: #1b1322;
+    --sell: #ff6fb5; --sell-deep: #e0479a; --sell-light: #ffc3e0;
+    --input-bg: #ffffff; --placeholder: #a593b0;
+    --h1: #ffffff; --h1-stroke: #1b1322; --h1-drop: 0 5px 0 #1b1322;
+    --h2: #1b1322;
+    --pill: #ffffff; --pill-ink: #1b1322;
+    --stat-v: #e6007e;
+    --bar-bg: #fde6f2; --bar: linear-gradient(90deg, #ff6fb5, #ff3d9a);
+    --badge: #e6007e; --badge-ink: #ffffff;   /* the signs on the lobby's doors */
+    --radius: 18px;
+    --display: 'Lilita One', 'Arial Black', sans-serif;
+    --body: 'Fredoka', 'Segoe UI', sans-serif;
+    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
+}
+
+* { box-sizing: border-box; }
+
+/* Chinese: the display face has no CJK glyphs, so the headings and
+   buttons take the system's CJK sans in bold instead — one face for a
+   whole heading rather than a thin fallback beside the Latin digits. */
+:lang(zh) { --display: 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Source Han Sans SC', sans-serif; }
+:lang(zh) h1, :lang(zh) h2, :lang(zh) h3, :lang(zh) button, :lang(zh) .stat .v, :lang(zh) .stars,
+:lang(zh) header.top nav > a, :lang(zh) .wallet-adapter-button { font-weight: 700 !important; }
+:lang(zh) h1 { -webkit-text-stroke-width: 5px; }
+
+html {
+    min-height: 100%;
+    background: var(--page-bg);
+    -webkit-text-size-adjust: 100%;
+}
+body {
+    margin: 0;
+    padding: 0;
+    min-height: 100vh;
+    background: transparent;
+    color: var(--text);
+    font-family: var(--body);
+    font-size: 15px;
+    font-weight: 500;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+}
+
+a { color: inherit; text-decoration: none; }
+main a:not(.tok):not(.mono), footer a { color: var(--accent); font-weight: 700; }
+main a:not(.tok):hover, footer a:hover { text-decoration: underline; }
+
+.wrap {
+    max-width: 1060px;
+    margin: 0 auto;
+    padding: 0 16px;
+}
+
+/* --- Header --- */
+header.top {
+    border-bottom: 3px solid var(--border);
+    background: var(--top-bg);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 20;
+}
+header.top .inner {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    height: 68px;
+}
+/* the small logo in the corner: home */
+header.top .home { display: flex; align-items: center; margin-right: 4px; }
+header.top .home img { height: 40px; width: auto; display: block; filter: drop-shadow(0 2px 0 rgba(27, 19, 34, .25)); }
+header.top .home:hover img { transform: translateY(-1px); }
+html.lobby header.top .home { display: none; }
+header.top nav {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+header.top nav.tools { margin-left: auto; }
+header.top nav > a {
+    font-family: var(--display);
+    font-size: 16px;
+    letter-spacing: .02em;
+    color: var(--pill-ink);
+    background: var(--pill);
+    border: 3px solid var(--border);
+    border-radius: 999px;
+    padding: 6px 14px;
+    box-shadow: 0 3px 0 var(--line);
+}
+header.top nav > a:hover { background: var(--accent-dim); }
+/* between a phone and a wide window the five links and the tools do not fit one row: nothing breaks inside a button,
+   the bar grows instead of holding its height, and what does not fit takes a second row (the tools at the right) */
+@media (min-width: 641px) and (max-width: 1100px) {
+    header.top .inner { flex-wrap: wrap; height: auto; min-height: 68px; padding-top: 8px; padding-bottom: 8px; row-gap: 8px; }
+    header.top nav { flex-wrap: wrap; }
+    header.top nav > a, header.top nav button { white-space: nowrap; }
+}
+/* on the lobby the header floats over the picture's sky — no bar, no line — and the main column opens to the
+   full width. `html.lobby` is set by the lobby page itself (app/page.tsx): no page name matched (the export's
+   paths differ by host), and no :has() selector, which older browsers do not know */
+html.lobby header.top { position: absolute; top: 0; left: 0; right: 0; background: transparent; border-bottom: 0; backdrop-filter: none; }
+html.lobby main.wrap { max-width: none; padding: 0; margin: 0; }
+/* …but not over a notice: while one stands at the top of the page (no endpoint answers; a gateway path; a wallet error) the
+   lobby's header is the bar it is on every other page — floating, it would cover the notice's text */
+html.lobby header.top.with-notice,
+html.lobby.with-wallet-notice header.top { position: sticky; background: var(--top-bg); border-bottom: 3px solid var(--border); backdrop-filter: blur(8px); }
+
+/* --- Building blocks --- */
+.card {
+    background: var(--surface);
+    border: 3px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: var(--card-shadow);
+    padding: 20px;
+}
+h1, h2, h3 { font-family: var(--display); font-weight: 400; letter-spacing: .01em; }
+/* The page title: the outline drawn behind the fill (paint-order) and a
+   hard drop. Browsers without paint-order on HTML text draw the stroke
+   over the fill — thinner letters, still legible. */
+h1 {
+    font-size: 38px;
+    line-height: 1.1;
+    margin: 30px 0 8px;
+    color: var(--h1);
+    -webkit-text-stroke: 6px var(--h1-stroke);
+    paint-order: stroke fill;
+    text-shadow: var(--h1-drop);
+}
+h2 { font-size: 22px; margin: 0 0 14px; color: var(--h2); }
+.sub { color: var(--muted); margin: 0 0 24px; }
+
+label {
+    display: block;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--muted);
+    margin: 14px 0 5px;
+}
+input, textarea {
+    width: 100%;
+    background: var(--input-bg);
+    border: 3px solid var(--border);
+    border-radius: 12px;
+    color: var(--text);
+    padding: 10px 12px;
+    font-size: 15px;
+    font-family: inherit;
+    font-weight: 500;
+    box-shadow: inset 0 3px 0 rgba(27, 19, 34, .08);
+}
+input::placeholder, textarea::placeholder { color: var(--placeholder); }
+input:focus, textarea:focus { outline: none; border-color: var(--accent); box-shadow: inset 0 3px 0 rgba(27, 19, 34, .08), 0 0 0 3px var(--accent-dim); }
+.hint { font-size: 12px; color: var(--muted); margin-top: 5px; }
+.hint.warn { color: var(--warn); }
+.hint.err { color: var(--danger); }
+
+button {
+    background: var(--btn);
+    color: var(--btn-ink);
+    border: 3px solid var(--border);
+    border-radius: 14px;
+    padding: 10px 18px;
+    font-size: 17px;
+    font-family: var(--display);
+    font-weight: 400;
+    letter-spacing: .02em;
+    cursor: pointer;
+    box-shadow: 0 4px 0 var(--line), inset 0 -4px 0 var(--btn-deep), inset 0 3px 0 var(--btn-light);
+    transition: transform .06s, box-shadow .06s;
+}
+button:not(:disabled):active { transform: translateY(3px); box-shadow: 0 1px 0 var(--line), inset 0 -4px 0 var(--btn-deep), inset 0 3px 0 var(--btn-light); }
+button:disabled { opacity: .5; cursor: not-allowed; }
+button.ghost {
+    background: var(--ghost);
+    color: var(--ghost-ink);
+    box-shadow: 0 4px 0 var(--line);
+}
+button.ghost:not(:disabled):active { box-shadow: 0 1px 0 var(--line); }
+button.ghost:not(:disabled):hover { background: var(--accent-dim); }
+button.sell { background: var(--sell); color: var(--btn-ink); box-shadow: 0 4px 0 var(--line), inset 0 -4px 0 var(--sell-deep), inset 0 3px 0 var(--sell-light); }
+button.sell:not(:disabled):active { box-shadow: 0 1px 0 var(--line), inset 0 -4px 0 var(--sell-deep), inset 0 3px 0 var(--sell-light); }
+
+.row { display: flex; gap: 10px; align-items: center; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.stack { display: grid; gap: 16px; }
+
+/* --- Figures --- */
+.stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+    gap: 10px;
+}
+.stat {
+    background: var(--surface);
+    border: 3px solid var(--border);
+    border-radius: 14px;
+    box-shadow: var(--shadow-sm);
+    padding: 12px 14px;
+}
+.stat .k {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: .06em;
+    color: var(--muted);
+}
+.stat .v { font-size: 20px; font-family: var(--display); color: var(--stat-v); margin-top: 3px; }
+
+/* --- Progress bar --- */
+.bar {
+    height: 14px;
+    background: var(--bar-bg);
+    border: 3px solid var(--border);
+    border-radius: 999px;
+    overflow: hidden;
+}
+.bar > i {
+    display: block;
+    height: 100%;
+    background: var(--bar);
+    box-shadow: inset 0 3px 0 rgba(255, 255, 255, .45);
+}
+
+.mono { font-family: var(--mono); }
+.muted { color: var(--muted); }
+.ok { color: var(--accent); }
+
+.notice {
+    border: 3px solid var(--border);
+    border-left: 10px solid var(--warn-edge);
+    background: var(--surface);
+    border-radius: 12px;
+    padding: 12px 16px;
+    font-size: 14px;
+    box-shadow: var(--shadow-sm);
+}
+.notice.err { border-left-color: var(--danger); }
+.notice.warn { border-left-color: var(--warn-edge); }
+.notice.ok { border-left-color: var(--accent); }
+
+/* --- Tables: recent trades, holders --- */
+table.trades { width: 100%; border-collapse: collapse; font-size: 13px; }
+table.trades td, table.trades th { padding: 6px 8px; border-bottom: 2px solid var(--surface-2); text-align: left; }
+table.trades tr.buy td:first-child { box-shadow: inset 4px 0 0 var(--accent); }
+table.trades tr.sell td:first-child { box-shadow: inset 4px 0 0 var(--danger); }
+/* the trade list: it keeps its width and its lines whole and scrolls sideways in its box */
+table.trades.wide { min-width: 620px; }
+table.trades.wide td, table.trades.wide th { white-space: nowrap; }
+/* the price chart: the drawing, and beside it the highest and the lowest price as text of the page */
+.price-chart { display: flex; align-items: stretch; gap: 8px; margin: 8px 0 12px; }
+.price-chart svg { display: block; flex: 1 1 auto; min-width: 0; width: 100%; }
+.price-scale { flex: 0 0 auto; display: flex; flex-direction: column; justify-content: space-between; text-align: right; font-size: 11px; color: var(--muted); white-space: nowrap; padding: 2px 0; }
+
+footer {
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 600;
+    padding: 28px 0;
+    text-align: center;
+}
+footer > a { color: var(--muted); font-weight: 600; }
+footer > a:hover { color: var(--text); }
+/* the footer stands on the lobby only */
+html:not(.lobby) footer { display: none; }
+/* on the lobby the footer lies over the bottom of the picture (no bottom edge) */
+/* …and it is the only way to the terms, to Verify and to the RPC field: 14 px, white, with the ink's outline as the lobby's
+   labels have it. Nothing lies behind the words. */
+html.lobby footer {
+    position: absolute; left: 0; right: 0; bottom: 0; padding: 8px 0 10px;
+    font-size: 14px; color: #fff;
+    /* the footer's BOX lies over the bottom of the picture, full width. The box takes no tap; its two controls and the opened
+       card do. */
+    pointer-events: none;
+}
+html.lobby footer > a, html.lobby footer .verify-link, html.lobby footer .verify .card { pointer-events: auto; }
+html.lobby footer > a, html.lobby footer .verify-link {
+    color: #fff; font-size: 14px; font-weight: 700; letter-spacing: .02em; text-shadow: none;
+    -webkit-text-stroke: 3px var(--border); paint-order: stroke fill;
+}
+html.lobby footer > a:hover, html.lobby footer .verify-link:hover { color: #fff; text-decoration: underline; }
+/* the opened Verify card scrolls inside the window's height */
+html.lobby footer .verify .card {
+    color: var(--text); text-shadow: none;
+    max-height: calc(100vh - 150px); max-height: calc(100dvh - 150px); overflow-y: auto; overscroll-behavior: contain;
+}
+body { position: relative; }
+
+/* The wallet-adapter button in our clothes */
+.wallet-adapter-button {
+    background: var(--pill) !important;
+    border: 3px solid var(--border) !important;
+    border-radius: 999px !important;
+    height: 40px !important;
+    font-size: 15px !important;
+    font-family: var(--display) !important;
+    font-weight: 400 !important;
+    letter-spacing: .02em !important;
+    color: var(--pill-ink) !important;
+    box-shadow: 0 3px 0 var(--line) !important;
+    padding: 0 16px !important;
+    white-space: nowrap !important;
+}
+.wallet-adapter-button:not([disabled]):hover {
+    background: var(--accent-dim) !important;
+}
+
+/* "Verify this app": a small line of text in the footer, not a button */
+footer .verify-link {
+    background: none; border: 0; box-shadow: none; padding: 0; margin-left: 0;
+    font-family: var(--body); font-size: 12px; font-weight: 600; color: var(--muted); text-decoration: underline; cursor: pointer;
+}
+footer .verify-link:not(:disabled):active { transform: none; box-shadow: none; }
+footer .verify-link:hover { color: var(--text); }
+/* Long unbreakable tokens (addresses in a sentence) wrap instead of widening the page. */
+main, footer { overflow-wrap: anywhere; }
+/* The light: on the Burn & Earn page beside "Burn: open / closed" (green open, red closed);
+   also beside the trade buttons for the rebate (green = the next trade gets its rebate, red = none:
+   the pot is empty or the hour's reference is not ready). */
+.lamp { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; color: var(--muted); white-space: nowrap; }
+.sub .lamp { font-size: inherit; color: inherit; }   /* the burn's state line keeps its own type */
+/* the trade box's light may take two lines: with the share of the price in it the one line is wider than a narrow phone */
+.lamp[data-testid="pot-lamp"] { white-space: normal; align-items: flex-start; }
+.lamp[data-testid="pot-lamp"] i { flex: 0 0 auto; margin-top: 2px; }
+.lamp i {
+    width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--border); flex: 0 0 auto;
+    background: radial-gradient(circle at 35% 35%, #fff 0, #fff 18%, var(--lamp) 40%, var(--lamp-deep) 100%);
+    box-shadow: 0 0 0 2px rgba(255, 255, 255, .6), 0 0 10px 2px var(--lamp);
+}
+.lamp.on { --lamp: #39e75f; --lamp-deep: #138a2e; }
+.lamp.off { --lamp: #ff4d6d; --lamp-deep: #9c1230; }
+/* A token's star count in lists: the chain's number, nothing else. */
+.stars { font-family: var(--display); font-size: 15px; color: var(--accent); white-space: nowrap; }
+
+/* --- The lobby's doors --- */
+main nav a.door:hover { text-decoration: none; }
+
+/* The jagged sign on a door: a starburst, the figure large, the words
+   small, turned a little. The build door's says the creator's share,
+   the burn door's the top discount. */
+.badge {
+    position: absolute; z-index: 2;
+    width: 92px; height: 92px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    background: var(--badge);
+    color: var(--badge-ink);
+    clip-path: polygon(50% 0%, 59% 10%, 71% 4%, 76% 16%, 89% 15%, 89% 28%, 100% 33%, 95% 45%, 100% 57%, 92% 66%, 95% 79%, 83% 83%, 80% 96%, 68% 92%, 59% 100%, 50% 92%, 41% 100%, 32% 92%, 20% 96%, 17% 83%, 5% 79%, 8% 66%, 0% 57%, 5% 45%, 0% 33%, 11% 28%, 11% 15%, 24% 16%, 29% 4%, 41% 10%);
+    transform: rotate(10deg);
+    text-align: center; line-height: 1;
+    filter: drop-shadow(0 3px 0 var(--line));
+}
+.badge b { font-family: var(--display); font-weight: 400; font-size: 22px; letter-spacing: .01em; }
+.badge small { font-family: var(--body); font-weight: 700; font-size: 10px; text-transform: uppercase; letter-spacing: .04em; margin-top: 2px; }
+.badge small + b { margin-top: 1px; }
+
+/* --- The lobby: the field, the doors standing on it --- */
+/* no frame, no edge: the picture runs from edge to edge and fills the window's height — on a window taller
+   than 16:9 it is scaled up and loses a little at the sides; the header floats over its sky, the footer's
+   two lines lie on its grass */
+.field {
+    position: relative; overflow: hidden;
+    width: 100%; height: max(100vh, 56.25vw); height: max(100dvh, 56.25vw); margin: 0;   /* 16:9 of the width, or the window's height when that is more */
+    background: #2f7d36;
+}
+.field-picture { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+.doors { position: absolute; inset: 0; }
+.door { position: absolute; }
+/* placed on the field: the near doors large, the far ones smaller, like things standing at a distance;
+   the lake's shore runs at about 42% of the height, the fence posts stand at the sides */
+/* an object as the door: the picture is the link; it lifts on hover and dips on the click, the name stands
+   under it with the ink outline, the sign at its upper right corner */
+.door.object {
+    display: flex; flex-direction: column; align-items: center; gap: 2px;
+    width: 300px; min-height: 0;
+    filter: drop-shadow(0 10px 6px rgba(27, 19, 34, .35));
+}
+.door.object:hover { transform: translateY(-4px); }
+.door.object:active { transform: translateY(2px); }
+.object-picture { width: 100%; height: auto; display: block; }
+.object-label {
+    font-family: var(--display); font-size: 26px; line-height: 1; color: #fff; white-space: nowrap;
+    -webkit-text-stroke: 5px var(--border); paint-order: stroke fill; text-shadow: 0 4px 0 var(--border);
+    margin-top: -10px;
+}
+/* the signs a little to the left: the furnace's SOL container and the machine's gripper stay in view */
+.door-burn.object .badge { top: -24px; right: 40px; }
+.door-build.object .badge { top: -18px; right: 44px; }
+
+/* on the open lawn, in front of the fence and the shore (not so deep into the picture) */
+.door-build    { left: 6%;  top: 46%; }
+.door-burn     { right: 6%; top: 46%; }
+.door.object.door-catalog { left: 50%; top: 60%; transform: translateX(-50%); width: 230px; }
+.door.object.door-trending { left: 29%; top: 42%; width: 160px; }
+.door.object.door-new      { right: 29%; top: 42%; width: 160px; }
+.door.scroll { filter: drop-shadow(0 8px 5px rgba(27, 19, 34, .35)); }
+.door.scroll .object-label { font-size: 19px; -webkit-text-stroke-width: 4px; margin-top: -8px; }
+.door.object.door-catalog:hover { transform: translate(-50%, -4px); }
+.door.object.door-catalog:active { transform: translate(-50%, 2px); }
+.door-catalog .object-label { font-size: 22px; -webkit-text-stroke-width: 4px; margin-top: -6px; }
+/* --- The catalog table --- */
+.catalog-tools { margin-bottom: 14px; flex-wrap: wrap; }
+.catalog-tools input { max-width: 420px; }
+.catalog-count { font-size: 13px; font-weight: 700; white-space: nowrap; }
+.catalog-scroll {
+    overflow-x: auto;
+    background: var(--surface);
+    border: 3px solid var(--border); border-radius: var(--radius);
+    box-shadow: var(--card-shadow);
+}
+.catalog-table { width: 100%; border-collapse: collapse; font-size: 14px; min-width: 760px; }
+/* the next block of rows: it comes by itself when this reaches the window; the button is the same by hand */
+.catalog-more { display: block; margin: 14px auto 0; }
+.catalog-table th { text-align: left; padding: 0; border-bottom: 3px solid var(--border); background: var(--surface-2); white-space: nowrap; }
+.catalog-table th.num, .catalog-table td.num { text-align: right; }
+/* the column head: a button on the catalog (sorts), a plain span on Trending and New token (their order is the list) */
+.catalog-table .th {
+    display: block; width: 100%; text-align: inherit;
+    background: none; border: 0; border-radius: 0; box-shadow: none;
+    padding: 10px 12px; font-family: var(--body); font-weight: 700; font-size: 12px; letter-spacing: .04em; text-transform: uppercase;
+    color: var(--muted);
+}
+.catalog-table button.th { cursor: pointer; }
+.catalog-table button.th:not(:disabled):active { transform: none; box-shadow: none; }
+.catalog-table button.th:hover { color: var(--text); }
+.catalog-table td { padding: 10px 12px; border-bottom: 2px solid var(--surface-2); white-space: nowrap; vertical-align: middle; }
+.catalog-table tbody tr { cursor: pointer; }
+.catalog-table tbody tr:hover td { background: var(--accent-dim); }
+.catalog-table tbody tr:last-child td { border-bottom: 0; }
+.catalog-table td.name { max-width: 260px; font-weight: 700; }
+/* a row's name with what stands beside it, on one line: the name is the part that gives way and ends in "…"; the picture
+   and the marks ("graduated", "Not this app's NIPPIN", "Not SOL") keep their width, so no name pushes a mark out of the cell */
+.catalog-table .name-line { display: flex; align-items: center; overflow: hidden; }
+.catalog-table .name-line > a { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.catalog-table .name-line > .thumb, .catalog-table .name-line > .graduated, .catalog-table .name-line > .not-nippin { flex: none; }
+/* the piece of the token's address under the name, in line with the name (the picture's 28 px and its 10 px to the right) */
+.catalog-table .mint-line { margin: 2px 0 0 38px; font-size: 11px; font-weight: 400; color: var(--muted); }
+/* a ticker's cell: room for twelve characters beside its padding (a ticker of ten letters fits), what is wider ends in "…" */
+.catalog-table td.ticker { box-sizing: content-box; max-width: 12ch; overflow: hidden; text-overflow: ellipsis; }
+/* the name column stays put while the rest scrolls sideways on a narrow screen */
+.catalog-table th:first-child, .catalog-table td.name { position: sticky; left: 0; z-index: 1; background: var(--surface); }
+.catalog-table th:first-child { background: var(--surface-2); }
+.catalog-table tbody tr:hover td.name { background: var(--accent-dim); }
+main .catalog-table td.name a { color: var(--text); }
+.catalog-table .graduated { font-size: 11px; margin-left: 8px; font-weight: 700; }
+/* between a phone and a wide window the name's cell does not hold a name and three marks on one line: the marks go under
+   the name there, as they do on a phone, in line with it */
+@media (min-width: 641px) and (max-width: 1179px) {
+    .catalog-table .name-line { display: block; text-overflow: ellipsis; }
+    .catalog-table .name-line > .graduated, .catalog-table .name-line > .not-nippin { display: block; margin: 2px 0 0 38px; }
+}
+/* a token's description: as high as its text up to half the window, then it scrolls inside its own box — two thousand
+   characters of the widest glyphs must not push the trade box pages down */
+.token-description { margin: 0; white-space: pre-wrap; max-height: 50vh; overflow-y: auto; }
+/* a token's banner: three to one, whatever picture its document names */
+.token-banner { display: block; width: 100%; aspect-ratio: 3 / 1; object-fit: cover; border-radius: 12px; margin-bottom: 16px; }
+/* a token that carries the name NIPPIN and is not the app's: said beside the name, in the catalog and on its page */
+.not-nippin {
+    color: var(--warn); font-family: var(--body); font-size: 12px; font-weight: 700; letter-spacing: 0; text-transform: none; margin-left: 8px; vertical-align: middle;
+    text-shadow: none; -webkit-text-stroke: 0;   /* the page title's outline and drop inherit; they must not reach in here */
+}
+.catalog-table .thumb {
+    display: inline-block; width: 28px; height: 28px; vertical-align: middle; margin-right: 10px;
+    border-radius: 8px; border: 2px solid var(--border); background: var(--surface-2); object-fit: cover;
+}
+
+/* ===== The gate: the logo on black, the fine print in a plain window ===== */
+.gate {
+    position: fixed; inset: 0; z-index: 100;
+    display: grid; place-items: center;
+    padding: 16px;
+    overflow: hidden;
+    background: #000;
+}
+.gate-logo {
+    position: absolute; left: 50%; top: 50%;
+    width: auto; height: auto;
+    max-width: 94vw; max-height: 94vh;
+    transform: translate(-50%, -50%);
+    pointer-events: none; user-select: none;
+}
+.gate-window {
+    position: relative;
+    width: 100%; max-width: 270px;          /* small on purpose: the logo must stay in view */
+    /* …but never so low that the terms have no room: at least head + six lines + foot, and never more than the window
+       itself */
+    max-height: min(max(min(32vh, 300px), 250px), calc(100vh - 20px));
+    max-height: min(max(min(32vh, 300px), 250px), calc(100dvh - 20px));
+    display: flex; flex-direction: column;
+    background: #fff;
+    color: #1c1c1e;
+    border: 1px solid #c9c9ce;
+    border-radius: 8px;
+    box-shadow: 0 18px 50px rgba(0, 0, 0, .6);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    font-weight: 400;
+}
+.gate-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 7px 10px;
+    border-bottom: 1px solid #e3e3e7;
+}
+.gate-head h1 {
+    margin: 0; font-family: inherit; font-size: 12px; font-weight: 600;
+    color: #1c1c1e; text-shadow: none; letter-spacing: 0;
+    -webkit-text-stroke: 0;   /* text-stroke inherits; the page title's outline must not reach in here */
+}
+.gate-head button {
+    font-family: inherit; font-size: 10px; font-weight: 600;
+    padding: 2px 7px; border-radius: 4px;
+    border: 1px solid #c9c9ce; box-shadow: none; background: #f2f2f5; color: #1c1c1e;
+}
+.gate-head button[aria-pressed="true"] { background: #1c1c1e; color: #fff; border-color: #1c1c1e; }
+.gate-head button:not(:disabled):active { transform: none; box-shadow: none; }
+.gate-body {
+    overflow-y: auto; overflow-wrap: anywhere;   /* a long word in the text breaks instead of pushing the box sideways */
+    padding: 8px 10px 4px;
+    font-size: 11px; line-height: 1.45;
+    scrollbar-gutter: stable;
+    flex: 1 1 auto; min-height: min(96px, 30vh);   /* six lines of the terms, whatever the head and the foot take */
+}
+.gate-body:focus-visible { outline: 2px solid #0a52a8; outline-offset: -2px; }
+.gate-body .sub { color: #3a3a3f; margin: 0 0 10px; font-size: 11px; }
+.gate-body .fine-section { padding: 0; margin: 0 0 12px; }
+.gate-body .fine-section h2 { font-family: inherit; font-size: 11px; font-weight: 700; color: #1c1c1e; margin: 0 0 3px; letter-spacing: 0; }
+.gate-body .fine-section p { margin: 0 0 5px; font-size: 11px; }
+.gate-end { height: 1px; }
+.gate-foot {
+    padding: 7px 10px;
+    border-top: 1px solid #e3e3e7;
+    display: flex; justify-content: space-between; align-items: center; gap: 10px;
+    background: #fafafb;
+    border-radius: 0 0 8px 8px;
+}
+/* the reader's own word on the restricted countries: a box beside the button */
+.gate-check { display: flex; align-items: flex-start; gap: 6px; flex: 1 1 auto; min-width: 0; font-size: 10.5px; line-height: 1.35; color: #1c1c1e; cursor: pointer; }
+.gate-check input {   /* the app's input rule (full width, thick border) must not reach the box */
+    width: 13px; height: 13px; flex: 0 0 auto; margin: 1px 0 0; padding: 0;
+    border: 0; border-radius: 0; box-shadow: none; background: none; accent-color: #1c1c1e;
+}
+/* the box is the one way through the gate, and the rule above took the focus ring with the input style: a key's focus shows */
+.gate-check input:focus-visible { outline: 2px solid #0a52a8; outline-offset: 2px; }
+.gate-foot button {
+    flex: 0 0 auto;
+    font-family: inherit; font-size: 11px; font-weight: 600; letter-spacing: 0;
+    padding: 6px 12px; border-radius: 4px;
+    background: #1c1c1e; color: #fff; border: 1px solid #1c1c1e; box-shadow: none;
+    min-width: 110px;
+}
+.gate-foot button:disabled { background: #e3e3e7; color: #6e6e73; border-color: #d3d3d8; opacity: 1; }
+.gate-foot button:not(:disabled):active { transform: none; box-shadow: none; background: #000; }
+/* a LOW window — a phone held sideways, a small desktop window: wider, so the foot's sentence takes two lines
+   instead of four and the height goes to the terms */
+@media (max-height: 480px) and (min-width: 641px) {
+    .gate-window { max-width: 460px; }
+}
+
+/* The doors between the phone's layout and the width they were set out for. Their sizes are in pixels and their places in per
+   cent of the window: under about 1,180 px the five objects, 1,150 px wide together, would run into one another (a label under
+   the next picture, a sign behind a scroll). There the whole arrangement is laid out at 1,180 px and scaled down as one piece, in
+   steps of 50 px (a factor from the window's width alone needs a unit division only the newest browsers know). */
+@media (min-width: 641px) and (max-width: 1179px) {
+    .doors { inset: 0 auto auto 50%; width: 1180px; margin-left: -590px; height: calc(100% / var(--door-scale)); transform: scale(var(--door-scale)); transform-origin: top center; }
+}
+@media (min-width: 1130px) and (max-width: 1179px) { .doors { --door-scale: 0.958; } }
+@media (min-width: 1080px) and (max-width: 1129px) { .doors { --door-scale: 0.915; } }
+@media (min-width: 1030px) and (max-width: 1079px) { .doors { --door-scale: 0.873; } }
+@media (min-width: 980px) and (max-width: 1029px) { .doors { --door-scale: 0.831; } }
+@media (min-width: 930px) and (max-width: 979px) { .doors { --door-scale: 0.788; } }
+@media (min-width: 880px) and (max-width: 929px) { .doors { --door-scale: 0.746; } }
+@media (min-width: 830px) and (max-width: 879px) { .doors { --door-scale: 0.703; } }
+@media (min-width: 780px) and (max-width: 829px) { .doors { --door-scale: 0.661; } }
+@media (min-width: 730px) and (max-width: 779px) { .doors { --door-scale: 0.619; } }
+@media (min-width: 680px) and (max-width: 729px) { .doors { --door-scale: 0.576; } }
+@media (min-width: 641px) and (max-width: 679px) { .doors { --door-scale: 0.543; } }
+
+@media (max-width: 640px) {
+    .grid2 { grid-template-columns: 1fr; }
+    /* The Verify table on a phone: one fact per block, addresses wrapping, no horizontal scroll. */
+    .verify table, .verify tbody, .verify tr, .verify td { display: block; width: 100%; }
+    /* only the build hash breaks inside a word; a figure ("4,056,393 NIPPIN") stays whole and wraps between words */
+    .verify td { overflow-wrap: anywhere; padding: 2px 0; }
+    .verify td.hash { word-break: break-all; }
+    .verify tr { padding: 6px 0; border-bottom: 1px solid var(--surface-2); }
+    header.top .inner { flex-wrap: wrap; height: auto; padding: 8px 16px; gap: 6px 6px; }   /* 16 px at the sides */
+    /* the five links first (one row where they fit, two where they do not), then a row of its own with the language
+       switch left and the wallet right; the nav boxes dissolve so the items can be ordered, ::after breaks the line */
+    header.top nav { display: contents; }
+    header.top nav > a, header.top nav button { white-space: nowrap; }
+    header.top .home { order: 1; margin-right: 0; }
+    header.top .home img { height: 32px; }
+    header.top nav > a { font-size: 12px; padding: 3px 9px; order: 1; }
+    /* The wallet goes to the last row, right of the language switch, as the note above says. */
+    header.top .inner::after { content: ''; flex-basis: 100%; order: 2; }
+    header.top nav .row { order: 3; }
+    header.top nav .wallet-adapter-dropdown, header.top nav > button { order: 4; margin-left: auto; }
+    header.top nav .wallet-adapter-button { height: 30px !important; font-size: 12px !important; padding: 0 10px !important; }
+    h1 { font-size: 30px; -webkit-text-stroke-width: 5px; }
+    .card { padding: 16px; box-shadow: var(--shadow-sm); }
+    /* the field on a phone: the portrait picture, the doors in two columns down the meadow (the shore is at about 44%) */
+    /* 9:16 of the width, or the window's height — as a variable: the doors are sized from it (below) */
+    .field { --fh: max(100vh, 177.8vw); height: var(--fh); }
+    @supports (height: 100dvh) { .field { --fh: max(100dvh, 177.8vw); } }
+    .doors { inset: 44% 0 0 0; display: grid; grid-template-columns: 1fr 1fr; align-content: start; padding: 0 20px; }
+    .door { position: relative; }
+    .door.object.door-build, .door.object.door-burn, .door.object.door-catalog, .door.object.door-trending, .door.object.door-new { left: auto; right: auto; top: auto; transform: none; }
+    .door.object.door-catalog:hover, .door.object.door-catalog:active { transform: none; }
+    /* the machine and the furnace side by side on the phone, the book under them, the two scrolls side by side last */
+    .door-catalog { grid-column: 1 / -1; }
+    .door.object { margin: 0 auto; }
+    .door.scroll .object-label { font-size: 15px; margin-top: -5px; }
+    .door-catalog .object-label { font-size: 17px; margin-top: -4px; }
+    .object-label { font-size: 17px; -webkit-text-stroke-width: 4px; margin-top: -4px; }
+    .door.object .badge { width: 58px; height: 58px; }
+    .door-burn.object .badge { top: -18px; right: 22px; }
+    .door-build.object .badge { top: -14px; right: 24px; }
+    .door.object .badge b { font-size: 14px; } .door.object .badge small { font-size: 7px; }
+    /* The three rows of doors in the room the field has. The room they stand in — from the shore at 44% down to the footer —
+       comes from the field's height, which in a window as a phone's browser gives it (its bars taken out of the screen) is
+       no more than 9:16 of the width. Each door is as wide as its row's share of that room allows (`--u`: the field's lower
+       56% less the footer's two lines). */
+    .doors { --u: calc(var(--fh) * 0.56 - 64px); grid-auto-rows: max-content; gap: 6px 10px; }
+    .door.object.door-build, .door.object.door-burn { width: min(100%, calc(var(--u) * 0.455 - 15px)); }
+    .door.object.door-catalog { width: min(46vw, calc(var(--u) * 0.484 - 21px)); }
+    .door.object.scroll { width: min(32vw, calc(var(--u) * 0.32 - 14px)); }
+    .catalog-tools input { max-width: none; }
+    .catalog-scroll { box-shadow: var(--shadow-sm); }
+    .catalog-table { font-size: 13px; }
+    .catalog-table td, .catalog-table .th { padding: 8px 10px; }
+    /* the name column that stays put is narrow on a phone; the name ends in "…", the mark of a token named NIPPIN goes
+       under it */
+    .catalog-table td.name { max-width: 132px; }
+    .catalog-table .name-line { display: block; text-overflow: ellipsis; }
+    .catalog-table .mint-line { margin-left: 0; font-size: 10px; }
+    .catalog-table .not-nippin { display: block; margin: 2px 0 0; font-size: 10px; }
+    /* …and so does "graduated" */
+    .catalog-table .graduated { display: block; margin: 2px 0 0; }
+    /* the token page: the trade box before the stars, the creator and the holders */
+    .trade-side { order: -1; }
+    /* the Verify card open: the footer leaves the bottom of the picture and flows under it */
+    html.lobby.verify-open footer { position: static; padding: 14px 16px 24px; background: var(--page-bg); color: var(--text); }
+    html.lobby.verify-open footer > a, html.lobby.verify-open footer .verify-link { color: var(--text); -webkit-text-stroke: 0; }
+    html.lobby.verify-open footer .verify .card { max-height: none; overflow-y: visible; }
+    /* On a phone the window is a window too: not the full width, the
+       text small. */
+    .gate { padding: 12px; }
+    .gate-window { width: 86vw; max-width: 340px; max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); }
+    .gate-head { padding: 6px 9px; gap: 8px; }
+    .gate-head h1 { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .gate-head button { white-space: nowrap; padding: 2px 6px; font-size: 10px; }
+    .gate-body { padding: 7px 9px 3px; font-size: 10.5px; }
+    .gate-body .sub, .gate-body .fine-section p, .gate-body .fine-section h2 { font-size: 10.5px; }
+    .gate-foot { padding: 8px 10px; flex-direction: column; align-items: stretch; gap: 8px; }
+    .gate-check { font-size: 11px; }
+    .gate-foot button { width: 100%; font-size: 12px; padding: 7px 12px; min-width: 0; }
+}
+/* A phone held upright: the window would hide the logo entirely, so the
+   logo stands in the flow above the window and the window takes the rest
+   of the height. A short viewport (landscape) keeps the centered layout. */
+@media (max-width: 640px) and (min-height: 560px) {
+    .gate { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 14px; }
+    /* the logo gives way before the terms do */
+    .gate-logo { position: static; transform: none; width: min(84vw, 380px); max-height: 40vh; max-height: 40dvh; object-fit: contain; margin: 0 auto 6px; flex: 0 1 auto; min-height: 0; }
+    /* …and higher: 46% of the height, at least 300 px; the logo above it still gives way first and stays in view */
+    .gate-window { max-height: none; flex: 0 0 auto; min-height: 0; height: max(46vh, 300px); height: max(46dvh, 300px); }
+}

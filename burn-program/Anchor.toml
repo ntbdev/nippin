@@ -1,0 +1,33 @@
+# The two programs: the money program (nippin-burn) and the registry
+# program (nippin-registry). Built the way docs/mainnet-guide.md Part 5
+# prescribes — cargo-build-sbf, --arch v3, ONE --manifest-path per
+# program, the five addresses in the environment (a workspace build
+# gives other bytes) — not with `anchor build`. The ids below are the
+# TEST ids the repository carries while nothing is deployed; the mainnet
+# build gets the real ones in declare_id!() and here
+# (docs/launch-checklist.md, steps 2 and 4).
+#
+# Rehearsed on a local validator carrying mainnet copies
+# (rehearsal/README.md), not on devnet (its Meteora binaries differ from
+# mainnet's). The upgrade authority stays with the Squads multisig;
+# `--final` is a one-way door the multisig may take later (checklist
+# step 10).
+[features]
+resolution = true
+skip-lint = false
+
+[programs.localnet]
+nippin_burn = "8SmhR5MDWx6UCURDSDwHtrFUfUdB5BpfDpLyQf29QW6z"
+nippin_registry = "AcKdXKJohUHzgmtBFzRLErRztxE2YarpUVroFkXrhsrg"
+
+[programs.mainnet]
+nippin_burn = "8SmhR5MDWx6UCURDSDwHtrFUfUdB5BpfDpLyQf29QW6z"
+nippin_registry = "AcKdXKJohUHzgmtBFzRLErRztxE2YarpUVroFkXrhsrg"
+
+[provider]
+cluster = "localnet"
+wallet = "~/.config/solana/id.json"
+
+[scripts]
+# the tests are cargo's: `npm run burn:test` (89 unit + 13 property) and `npm run test:registry` (25)
+test = "npm --prefix .. run burn:test && npm --prefix .. run test:registry"

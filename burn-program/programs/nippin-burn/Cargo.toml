@@ -1,0 +1,36 @@
+[package]
+name = "nippin-burn"
+version = "1.0.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+name = "nippin_burn"
+
+[features]
+default = []
+cpi = ["no-entrypoint"]
+no-entrypoint = []
+no-log-ix-name = []
+# Declared only so the Accounts/program macros stop warning about a cfg
+# they reference but no crate defines. Never enabled.
+anchor-debug = []
+# Same reason: the #[program] macro expands to code testing for these
+# two, and without the declarations every build prints two warnings
+# about them.
+custom-heap = []
+custom-panic = []
+idl-build = ["anchor-lang/idl-build"]
+
+[dependencies]
+anchor-lang = { version = "1.2.2", features = ["init-if-needed", "event-cpi"] }
+spl-token = { version = "9.0.0", features = ["no-entrypoint"] }
+# `reward_trade` reads the transaction's own instructions off the
+# instructions sysvar — the crate anchor-lang itself depends on, at the
+# version the lock already carries, so nothing new enters the tree.
+solana-instructions-sysvar = "3.0.1"
+
+# `target_os = "solana"` is the SBF toolchain's target; the host compiler
+# does not know the value and would warn on every `#[cfg]` that names it.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("solana"))'] }

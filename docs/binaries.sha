@@ -1,0 +1,31 @@
+# Program binaries.
+# Both programs' bytes change when a line that can fail moves — Anchor errors carry their
+# line number; a comment edit that leaves every line of code on its line keeps the bytes.
+# Built as docs/mainnet-guide.md prescribes:
+#   cargo-build-sbf 4.5.0, platform-tools v1.57, --arch v3, ONE --manifest-path PER PROGRAM, env:
+#   NIPPIN_CONFIG_SOL=4adqWhF3vxMRX752UbwaDdc9NAdgfN1snMTNU25e7GAo NIPPIN_CONFIG_USDC=371vXSao9qEF3Grjubo3qVrfJhML13pKD73rZo7dASP7
+#   NIPPIN_BURN_PROGRAM=8SmhR5MDWx6UCURDSDwHtrFUfUdB5BpfDpLyQf29QW6z NIPPIN_DAMM_MIGRATION_CONFIG=A8gMrEPJkacWkcb3DGwtJwTe16HktSEfvwtuDh2MCtck
+#   NIPPIN_APP_FEE_WALLET=ETBJtqgQhryPyEttzJ7cybYXGGWQ2Rk3tbuC5GvQgz5s
+# (test program ids and the test fee wallet; the mainnet build gets the real ids and therefore other hashes)
+# THE TOOLCHAIN'S BITS (cargo-build-sbf verifies no checksum of what it downloads, so these
+# are the only fingerprints of the toolchain every hash below was built with — Linux x86_64; a build of the test ids on the
+# machine of the mainnet build must reproduce 4fd749ba… before that build, checklist step 0): Agave v4.4.0 (commit 9ef63128),
+# solana.tar.bz2 sha256 3363f4728fe786ac7036e342a20df928aa2e3e43f807fbdce67814840538c574; platform-tools v1.57: version.md sha256
+# bf8c605a76b374d71316ffe5c93fd8abb4e954a602e99301d7340a00d4390f0f (rustc 1.95.0-dev ae660768a 2026-08-17, clang 22.1.2-rust-dev),
+# rust/bin/rustc f7a4ec1b62e27fa990de4c9bd3c38eb7a5ba0a4f41b2e0929a0631c68c9c6e78, cargo c13a2c6dc68b95a0fd494d65a299264e4ad027544759a7291f6ccfcda4264603,
+# llvm/bin/clang 6672ea42140527104c230c995992edf7147308a370ae3e52163821896d9b8c1a, ld.lld e54c88f3021702b13527e4b255e0e299420ebe11d17ece99a338a5d789ef18ed.
+# `cargo-build-sbf --version` must print "cargo-build-sbf 4.5.0 / Default platform-tools: v1.57 / Default Rust: 1.95.0";
+# another first line is another release and other bytes — and with GitHub unreachable the tool falls back to its BUILT-IN
+# tools version with a warning, so the hash comparison is the proof, never the flag alone.
+# A WORKSPACE build (plain cargo-build-sbf --arch v3 in burn-program/) gives OTHER bytes for both: cargo unifies
+# anchor-lang's features across the two members. Same source, same toolchain; only the build form differs. Build per
+# manifest, always.
+4fd749baaf864ad29164ea7edd48b1d6630a9baf324b9cf7acca4db1703a8508  burn-program/target/deploy/nippin_burn.so            # 401,144 bytes; verify-binary: 17/17 pinned addresses, APP_FEE_WALLET whole
+7ff2e932ac8eb0efdd01de800b60007490667d13fa9f124bb55d52ace507bef5  burn-program/target/deploy/nippin_registry.so        # 177,984 bytes
+# The burn IDL the repository carries, below (02d791ac…, 34,259 bytes), is what `anchor idl build --no-docs` (anchor-cli 1.2.2, a host `cargo test` that leaves the two .so above untouched; the interface alone — no `docs`, no description) gives for the source the binaries above were built from, with the test ids in `address` — the mainnet IDL differs in that one field only; the registry IDL likewise.
+02d791ac82e5035bdb9e73c47abf676aa53c6969174915f2977a3a9854f3df10  burn-program/idl/nippin_burn.json                    # 34,259 bytes; 9 instructions, 3 accounts, 4 events, 23 errors
+20276c5e0dccfcb5632d823c72690de11db1c4ab5642c7f98d8639e6b665f641  burn-program/idl/nippin_registry.json                # 7,822 bytes; 5 instructions, 1 account (the root — the index, the pages and the markers are created by hand and are no Anchor account types of an instruction; their layouts: docs/registry.md), 14 errors
+# The throwaway program of launch checklist section A.5 (ops/throwaway/, no dependency; the same toolchain and flags, into target directories outside the tree —
+# `ops/throwaway.mjs` reads a deployed program against these two lines and builds a Close for nothing else):
+a93119e1c587ef35d7ad1fd7eab051d670d7d20d5df037c689e5cb43f1a347ec  ~/throwaway-v1/deploy/throwaway.so                    # 544 bytes; version 1 (every call ends with custom error 1)
+b1c31bdb7f1c8539f36605ebd841cd260008ba09ebda9325d5c84623a6d35dc2  ~/throwaway-v2/deploy/throwaway.so                    # 544 bytes; version 2, --features v2 (one byte differs: custom error 2)

@@ -1,0 +1,1656 @@
+{
+  "address": "8SmhR5MDWx6UCURDSDwHtrFUfUdB5BpfDpLyQf29QW6z",
+  "metadata": {
+    "name": "nippin_burn",
+    "version": "1.0.0",
+    "spec": "0.1.0"
+  },
+  "instructions": [
+    {
+      "name": "crank_burn_quoted",
+      "discriminator": [
+        218,
+        31,
+        184,
+        109,
+        179,
+        22,
+        99,
+        93
+      ],
+      "accounts": [
+        {
+          "name": "payer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "stats",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  116,
+                  97,
+                  116,
+                  115
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "history",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  104,
+                  105,
+                  115,
+                  116,
+                  111,
+                  114,
+                  121
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "vault_authority",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "nippin_mint",
+          "writable": true,
+          "address": "8iQbSoL1v7KGJRHLqtn8Nj4wnFf6qegjBtQ11oK4pump"
+        },
+        {
+          "name": "caller_nippin_account",
+          "writable": true
+        },
+        {
+          "name": "vault_base_account",
+          "writable": true
+        },
+        {
+          "name": "vault_quote_account",
+          "writable": true
+        },
+        {
+          "name": "caller_quote_account",
+          "writable": true
+        },
+        {
+          "name": "pump_pool",
+          "address": "G1yjUPKsytEy3ypAczD2hzsVyLPhGMHV6aECKBkF3N1k"
+        },
+        {
+          "name": "pool_base_token_account"
+        },
+        {
+          "name": "pool_quote_token_account"
+        },
+        {
+          "name": "ref_sol_vault",
+          "address": "DQyrAcCrDXQ7NeoqGgDCZwBvWDcYmFCjSb9JtteuvPpz"
+        },
+        {
+          "name": "ref_usdc_vault",
+          "address": "HLmqeL62xR1QoZ1HKKbXRrdN1p3phKpxRMb2VVopvBBz"
+        },
+        {
+          "name": "base_token_program",
+          "address": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+        },
+        {
+          "name": "quote_token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "event_authority"
+        },
+        {
+          "name": "program"
+        }
+      ],
+      "args": [
+        {
+          "name": "spend",
+          "type": "u64"
+        },
+        {
+          "name": "max_delivery",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "crank_burn_quoted_usdc",
+      "discriminator": [
+        230,
+        164,
+        131,
+        129,
+        182,
+        79,
+        189,
+        227
+      ],
+      "accounts": [
+        {
+          "name": "payer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "stats",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  116,
+                  97,
+                  116,
+                  115
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "history",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  104,
+                  105,
+                  115,
+                  116,
+                  111,
+                  114,
+                  121
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "vault_authority",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "nippin_mint",
+          "writable": true,
+          "address": "8iQbSoL1v7KGJRHLqtn8Nj4wnFf6qegjBtQ11oK4pump"
+        },
+        {
+          "name": "caller_nippin_account",
+          "writable": true
+        },
+        {
+          "name": "vault_base_account",
+          "writable": true
+        },
+        {
+          "name": "vault_quote_account",
+          "writable": true
+        },
+        {
+          "name": "caller_quote_account",
+          "writable": true
+        },
+        {
+          "name": "pump_pool",
+          "address": "G1yjUPKsytEy3ypAczD2hzsVyLPhGMHV6aECKBkF3N1k"
+        },
+        {
+          "name": "pool_base_token_account"
+        },
+        {
+          "name": "pool_quote_token_account"
+        },
+        {
+          "name": "ref_sol_vault",
+          "address": "DQyrAcCrDXQ7NeoqGgDCZwBvWDcYmFCjSb9JtteuvPpz"
+        },
+        {
+          "name": "ref_usdc_vault",
+          "address": "HLmqeL62xR1QoZ1HKKbXRrdN1p3phKpxRMb2VVopvBBz"
+        },
+        {
+          "name": "base_token_program",
+          "address": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+        },
+        {
+          "name": "quote_token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "event_authority"
+        },
+        {
+          "name": "program"
+        }
+      ],
+      "args": [
+        {
+          "name": "spend",
+          "type": "u64"
+        },
+        {
+          "name": "max_delivery",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "crank_claim",
+      "discriminator": [
+        193,
+        62,
+        163,
+        14,
+        168,
+        236,
+        179,
+        103
+      ],
+      "accounts": [
+        {
+          "name": "stats",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  116,
+                  97,
+                  116,
+                  115
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "claimer",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  108,
+                  97,
+                  105,
+                  109,
+                  101,
+                  114
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "pool_authority"
+        },
+        {
+          "name": "config"
+        },
+        {
+          "name": "pool",
+          "writable": true
+        },
+        {
+          "name": "vault_base_account",
+          "writable": true
+        },
+        {
+          "name": "vault_quote_account",
+          "writable": true
+        },
+        {
+          "name": "base_vault",
+          "writable": true
+        },
+        {
+          "name": "quote_vault",
+          "writable": true
+        },
+        {
+          "name": "base_mint"
+        },
+        {
+          "name": "quote_mint"
+        },
+        {
+          "name": "base_token_program"
+        },
+        {
+          "name": "quote_token_program"
+        },
+        {
+          "name": "dbc_event_authority"
+        },
+        {
+          "name": "dbc_program",
+          "address": "dbcij3LWUppWqq96dh6gJWwBifmcGfLSB5D4DuSMaqN"
+        },
+        {
+          "name": "event_authority"
+        },
+        {
+          "name": "program"
+        }
+      ],
+      "args": [
+        {
+          "name": "max_base",
+          "type": "u64"
+        },
+        {
+          "name": "max_quote",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "crank_claim_creation_fee",
+      "discriminator": [
+        24,
+        27,
+        164,
+        239,
+        81,
+        137,
+        90,
+        58
+      ],
+      "accounts": [
+        {
+          "name": "stats",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  116,
+                  97,
+                  116,
+                  115
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "claimer",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  108,
+                  97,
+                  105,
+                  109,
+                  101,
+                  114
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "config"
+        },
+        {
+          "name": "pool",
+          "writable": true
+        },
+        {
+          "name": "vault_quote_account",
+          "writable": true
+        },
+        {
+          "name": "dbc_event_authority"
+        },
+        {
+          "name": "dbc_program",
+          "address": "dbcij3LWUppWqq96dh6gJWwBifmcGfLSB5D4DuSMaqN"
+        },
+        {
+          "name": "quote_token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "event_authority"
+        },
+        {
+          "name": "program"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "crank_claim_lp",
+      "discriminator": [
+        51,
+        122,
+        103,
+        245,
+        105,
+        214,
+        113,
+        135
+      ],
+      "accounts": [
+        {
+          "name": "stats",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  116,
+                  97,
+                  116,
+                  115
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "claimer",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  108,
+                  97,
+                  105,
+                  109,
+                  101,
+                  114
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "vault_quote_account",
+          "writable": true
+        },
+        {
+          "name": "pool_authority"
+        },
+        {
+          "name": "pool"
+        },
+        {
+          "name": "position",
+          "writable": true
+        },
+        {
+          "name": "vault_token_a_account",
+          "writable": true
+        },
+        {
+          "name": "vault_token_b_account",
+          "writable": true
+        },
+        {
+          "name": "token_a_vault",
+          "writable": true
+        },
+        {
+          "name": "token_b_vault",
+          "writable": true
+        },
+        {
+          "name": "token_a_mint"
+        },
+        {
+          "name": "token_b_mint"
+        },
+        {
+          "name": "position_nft_account"
+        },
+        {
+          "name": "token_a_program"
+        },
+        {
+          "name": "token_b_program"
+        },
+        {
+          "name": "damm_event_authority"
+        },
+        {
+          "name": "damm_program",
+          "address": "cpamdpZCGKUy5JxQXB4dcpGPiikHawvSWAd6mEn1sGG"
+        },
+        {
+          "name": "event_authority"
+        },
+        {
+          "name": "program"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "initialize",
+      "discriminator": [
+        175,
+        175,
+        109,
+        31,
+        13,
+        152,
+        155,
+        237
+      ],
+      "accounts": [
+        {
+          "name": "payer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "stats",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  116,
+                  97,
+                  116,
+                  115
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "history",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  104,
+                  105,
+                  115,
+                  116,
+                  111,
+                  114,
+                  121
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "vault_authority",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "claimer",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  108,
+                  97,
+                  105,
+                  109,
+                  101,
+                  114
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "pump_pool",
+          "address": "G1yjUPKsytEy3ypAczD2hzsVyLPhGMHV6aECKBkF3N1k"
+        },
+        {
+          "name": "pool_base_token_account"
+        },
+        {
+          "name": "pool_quote_token_account"
+        },
+        {
+          "name": "ref_sol_vault",
+          "address": "DQyrAcCrDXQ7NeoqGgDCZwBvWDcYmFCjSb9JtteuvPpz"
+        },
+        {
+          "name": "ref_usdc_vault",
+          "address": "HLmqeL62xR1QoZ1HKKbXRrdN1p3phKpxRMb2VVopvBBz"
+        },
+        {
+          "name": "pot",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  111,
+                  116
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "nippin_mint",
+          "address": "8iQbSoL1v7KGJRHLqtn8Nj4wnFf6qegjBtQ11oK4pump"
+        },
+        {
+          "name": "base_token_program",
+          "address": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "record_price",
+      "discriminator": [
+        210,
+        113,
+        46,
+        101,
+        107,
+        218,
+        83,
+        51
+      ],
+      "accounts": [
+        {
+          "name": "history",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  104,
+                  105,
+                  115,
+                  116,
+                  111,
+                  114,
+                  121
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "stats",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  116,
+                  97,
+                  116,
+                  115
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "pump_pool",
+          "address": "G1yjUPKsytEy3ypAczD2hzsVyLPhGMHV6aECKBkF3N1k"
+        },
+        {
+          "name": "pool_base_token_account"
+        },
+        {
+          "name": "pool_quote_token_account"
+        },
+        {
+          "name": "ref_sol_vault",
+          "address": "DQyrAcCrDXQ7NeoqGgDCZwBvWDcYmFCjSb9JtteuvPpz"
+        },
+        {
+          "name": "ref_usdc_vault",
+          "address": "HLmqeL62xR1QoZ1HKKbXRrdN1p3phKpxRMb2VVopvBBz"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "reward_trade",
+      "discriminator": [
+        84,
+        114,
+        23,
+        251,
+        223,
+        249,
+        110,
+        43
+      ],
+      "accounts": [
+        {
+          "name": "payer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "stats",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  116,
+                  97,
+                  116,
+                  115
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "history",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  104,
+                  105,
+                  115,
+                  116,
+                  111,
+                  114,
+                  121
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "vault_authority",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "pot",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  111,
+                  116
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "trader_nippin_account",
+          "writable": true
+        },
+        {
+          "name": "pump_pool",
+          "address": "G1yjUPKsytEy3ypAczD2hzsVyLPhGMHV6aECKBkF3N1k"
+        },
+        {
+          "name": "pool_base_token_account"
+        },
+        {
+          "name": "pool_quote_token_account"
+        },
+        {
+          "name": "ref_sol_vault",
+          "address": "DQyrAcCrDXQ7NeoqGgDCZwBvWDcYmFCjSb9JtteuvPpz"
+        },
+        {
+          "name": "ref_usdc_vault",
+          "address": "HLmqeL62xR1QoZ1HKKbXRrdN1p3phKpxRMb2VVopvBBz"
+        },
+        {
+          "name": "base_token_program",
+          "address": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+        },
+        {
+          "name": "instructions",
+          "address": "Sysvar1nstructions1111111111111111111111111"
+        },
+        {
+          "name": "launch_pool"
+        },
+        {
+          "name": "event_authority"
+        },
+        {
+          "name": "program"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "star_token",
+      "discriminator": [
+        206,
+        110,
+        187,
+        117,
+        14,
+        104,
+        152,
+        233
+      ],
+      "accounts": [
+        {
+          "name": "payer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "stats",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  116,
+                  97,
+                  116,
+                  115
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "history",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  104,
+                  105,
+                  115,
+                  116,
+                  111,
+                  114,
+                  121
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "token_mint"
+        },
+        {
+          "name": "token_stars",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  116,
+                  97,
+                  114,
+                  115
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "token_mint"
+              }
+            ]
+          }
+        },
+        {
+          "name": "buyer_nippin_account",
+          "writable": true
+        },
+        {
+          "name": "pot",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  111,
+                  116
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "pump_pool",
+          "address": "G1yjUPKsytEy3ypAczD2hzsVyLPhGMHV6aECKBkF3N1k"
+        },
+        {
+          "name": "pool_base_token_account"
+        },
+        {
+          "name": "pool_quote_token_account"
+        },
+        {
+          "name": "ref_sol_vault",
+          "address": "DQyrAcCrDXQ7NeoqGgDCZwBvWDcYmFCjSb9JtteuvPpz"
+        },
+        {
+          "name": "ref_usdc_vault",
+          "address": "HLmqeL62xR1QoZ1HKKbXRrdN1p3phKpxRMb2VVopvBBz"
+        },
+        {
+          "name": "base_token_program",
+          "address": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        },
+        {
+          "name": "event_authority"
+        },
+        {
+          "name": "program"
+        }
+      ],
+      "args": [
+        {
+          "name": "stars",
+          "type": "u64"
+        },
+        {
+          "name": "max_nippin",
+          "type": "u64"
+        }
+      ]
+    }
+  ],
+  "accounts": [
+    {
+      "name": "PriceHistory",
+      "discriminator": [
+        38,
+        241,
+        40,
+        19,
+        42,
+        228,
+        93,
+        152
+      ]
+    },
+    {
+      "name": "Stats",
+      "discriminator": [
+        190,
+        125,
+        51,
+        63,
+        169,
+        197,
+        36,
+        238
+      ]
+    },
+    {
+      "name": "TokenStars",
+      "discriminator": [
+        189,
+        249,
+        128,
+        28,
+        25,
+        75,
+        23,
+        214
+      ]
+    }
+  ],
+  "events": [
+    {
+      "name": "Burned",
+      "discriminator": [
+        207,
+        37,
+        251,
+        154,
+        239,
+        229,
+        14,
+        67
+      ]
+    },
+    {
+      "name": "Claimed",
+      "discriminator": [
+        217,
+        192,
+        123,
+        72,
+        108,
+        150,
+        248,
+        33
+      ]
+    },
+    {
+      "name": "Rewarded",
+      "discriminator": [
+        216,
+        214,
+        235,
+        70,
+        19,
+        59,
+        49,
+        98
+      ]
+    },
+    {
+      "name": "Starred",
+      "discriminator": [
+        182,
+        76,
+        38,
+        124,
+        133,
+        90,
+        192,
+        69
+      ]
+    }
+  ],
+  "errors": [
+    {
+      "code": 7000,
+      "name": "BelowMinimum",
+      "msg": "the vault holds less than the minimum worth burning"
+    },
+    {
+      "code": 7001,
+      "name": "WrongMint",
+      "msg": "mint is not the one expected here"
+    },
+    {
+      "code": 7002,
+      "name": "EmptyPool",
+      "msg": "the pool has no reserves to price against"
+    },
+    {
+      "code": 7003,
+      "name": "PoolTooThin",
+      "msg": "the pool is too thin to price against safely"
+    },
+    {
+      "code": 7004,
+      "name": "MathOverflow",
+      "msg": "arithmetic overflow"
+    },
+    {
+      "code": 7005,
+      "name": "DeliveredTooLittle",
+      "msg": "the caller delivered less NIPPIN than the price floor demands"
+    },
+    {
+      "code": 7006,
+      "name": "WrongReserveAccount",
+      "msg": "an account is not the derived account this slot takes"
+    },
+    {
+      "code": 7007,
+      "name": "BadTokenAccount",
+      "msg": "account is not a readable token account"
+    },
+    {
+      "code": 7008,
+      "name": "SpendOutOfRange",
+      "msg": "the amount asked for is below the minimum or above what the vault holds"
+    },
+    {
+      "code": 7009,
+      "name": "WrongTokenProgram",
+      "msg": "that is not one of the two token programs"
+    },
+    {
+      "code": 7010,
+      "name": "PriceHistoryTooThin",
+      "msg": "fewer than 30 of the last 60 minutes carry a recorded price; try later"
+    },
+    {
+      "code": 7011,
+      "name": "DeliveryAboveMax",
+      "msg": "the price moved: the floor is above the delivery cap the caller set; nothing was taken"
+    },
+    {
+      "code": 7012,
+      "name": "StarCountOutOfRange",
+      "msg": "a star purchase is one to ten stars"
+    },
+    {
+      "code": 7013,
+      "name": "NotAMint",
+      "msg": "the account to be starred is not a token mint"
+    },
+    {
+      "code": 7014,
+      "name": "UnknownConfig",
+      "msg": "that config is not one of the two this program claims from"
+    },
+    {
+      "code": 7015,
+      "name": "AllowanceExhausted",
+      "msg": "this hour's allowance (2% of the pool's quote reserve) would be exceeded; try later or burn less"
+    },
+    {
+      "code": 7016,
+      "name": "PumpPoolUnexpected",
+      "msg": "the pump pool account is not what this program expects; pricing is paused"
+    },
+    {
+      "code": 7017,
+      "name": "NotVaultOwned",
+      "msg": "a claim may only pay into a token account owned by the vault"
+    },
+    {
+      "code": 7018,
+      "name": "NoFeeTransfer",
+      "msg": "no app-fee transfer to the fee wallet by this signer in the trade's currency in this transaction: nothing to reward"
+    },
+    {
+      "code": 7019,
+      "name": "RewardTwice",
+      "msg": "one reward per transaction"
+    },
+    {
+      "code": 7020,
+      "name": "WrongPot",
+      "msg": "the pot's address already holds an account"
+    },
+    {
+      "code": 7021,
+      "name": "RewardNotTopLevel",
+      "msg": "reward_trade must be a top-level instruction of the transaction, not reached by CPI"
+    },
+    {
+      "code": 7022,
+      "name": "NoTrade",
+      "msg": "no Meteora swap of a launchpad token by this signer in this transaction: nothing to reward"
+    }
+  ],
+  "types": [
+    {
+      "name": "Burned",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "caller",
+            "type": "pubkey"
+          },
+          {
+            "name": "quote_mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "spend",
+            "type": "u64"
+          },
+          {
+            "name": "nippin_burned",
+            "type": "u64"
+          },
+          {
+            "name": "unix",
+            "type": "i64"
+          },
+          {
+            "name": "discount_bps",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Claimed",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "source",
+            "type": "pubkey"
+          },
+          {
+            "name": "quote_mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "gained",
+            "type": "u64"
+          },
+          {
+            "name": "kind",
+            "type": "u8"
+          },
+          {
+            "name": "unix",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PriceHistory",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "buckets",
+            "type": {
+              "array": [
+                {
+                  "defined": {
+                    "name": "PriceSample"
+                  }
+                },
+                60
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "PriceSample",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "minute",
+            "type": "i64"
+          },
+          {
+            "name": "reserve_quote",
+            "type": "u64"
+          },
+          {
+            "name": "reserve_base",
+            "type": "u64"
+          },
+          {
+            "name": "ref_sol",
+            "type": "u64"
+          },
+          {
+            "name": "ref_usdc",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Rewarded",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "trader",
+            "type": "pubkey"
+          },
+          {
+            "name": "fee_lamports",
+            "type": "u64"
+          },
+          {
+            "name": "nippin",
+            "type": "u64"
+          },
+          {
+            "name": "unix",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Starred",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "buyer",
+            "type": "pubkey"
+          },
+          {
+            "name": "stars",
+            "type": "u64"
+          },
+          {
+            "name": "nippin_paid",
+            "type": "u64"
+          },
+          {
+            "name": "total_stars",
+            "type": "u64"
+          },
+          {
+            "name": "unix",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Stats",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "version",
+            "type": "u8"
+          },
+          {
+            "name": "schema",
+            "type": "u8"
+          },
+          {
+            "name": "vault_bump",
+            "type": "u8"
+          },
+          {
+            "name": "claimer_bump",
+            "type": "u8"
+          },
+          {
+            "name": "vault_sol_funded",
+            "type": "u8"
+          },
+          {
+            "name": "vault_usdc_funded",
+            "type": "u8"
+          },
+          {
+            "name": "pot_bump",
+            "type": "u8"
+          },
+          {
+            "name": "total_sol_claimed",
+            "type": "u64"
+          },
+          {
+            "name": "total_usdc_claimed",
+            "type": "u64"
+          },
+          {
+            "name": "total_nippin_burned",
+            "type": "u64"
+          },
+          {
+            "name": "burn_count",
+            "type": "u64"
+          },
+          {
+            "name": "last_burn_unix",
+            "type": "i64"
+          },
+          {
+            "name": "burn_count_sol",
+            "type": "u64"
+          },
+          {
+            "name": "burn_count_usdc",
+            "type": "u64"
+          },
+          {
+            "name": "burn_nippin_sol",
+            "type": "u64"
+          },
+          {
+            "name": "burn_nippin_usdc",
+            "type": "u64"
+          },
+          {
+            "name": "burn_paid_sol",
+            "type": "u64"
+          },
+          {
+            "name": "burn_paid_usdc",
+            "type": "u64"
+          },
+          {
+            "name": "star_count",
+            "type": "u64"
+          },
+          {
+            "name": "star_nippin_paid",
+            "type": "u64"
+          },
+          {
+            "name": "last_star_unix",
+            "type": "i64"
+          },
+          {
+            "name": "claimed_curve_sol",
+            "type": "u64"
+          },
+          {
+            "name": "claimed_curve_usdc",
+            "type": "u64"
+          },
+          {
+            "name": "claimed_lp_sol",
+            "type": "u64"
+          },
+          {
+            "name": "claimed_lp_usdc",
+            "type": "u64"
+          },
+          {
+            "name": "claimed_creation_sol",
+            "type": "u64"
+          },
+          {
+            "name": "claim_count",
+            "type": "u64"
+          },
+          {
+            "name": "last_claim_unix",
+            "type": "i64"
+          },
+          {
+            "name": "allowance_head",
+            "type": "i64"
+          },
+          {
+            "name": "allowance_buckets",
+            "type": {
+              "array": [
+                "u64",
+                13
+              ]
+            }
+          },
+          {
+            "name": "allowance_base",
+            "type": "u64"
+          },
+          {
+            "name": "allowance_base_unix",
+            "type": "i64"
+          },
+          {
+            "name": "ramp_open_since",
+            "type": "i64"
+          },
+          {
+            "name": "pot_rebate_nippin",
+            "type": "u64"
+          },
+          {
+            "name": "reward_count",
+            "type": "u64"
+          },
+          {
+            "name": "last_reward_unix",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "TokenStars",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "stars",
+            "type": "u64"
+          },
+          {
+            "name": "last_star_unix",
+            "type": "i64"
+          },
+          {
+            "name": "score",
+            "type": "u64"
+          },
+          {
+            "name": "score_unix",
+            "type": "i64"
+          }
+        ]
+      }
+    }
+  ]
+}
