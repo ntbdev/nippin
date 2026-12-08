@@ -191,7 +191,7 @@ export default function StarBox({ mint }: { mint: string }) {
             <div className="row" style={{ gap: 6, alignItems: 'center', flexWrap: 'wrap', marginTop: 8 }}>
                 <span className="sub" style={{ fontSize: 13 }}>{t('starsPayWith')}</span>
                 {(['NIPPIN', 'SOL', 'USDC'] as const).map(p => (
-                    <button key={p} className={pay === p ? '' : 'ghost'} style={{ padding: '2px 10px', fontSize: 13 }} onClick={() => { setPay(p); tx.reset() }} aria-pressed={pay === p}>{p}</button>
+                    <button key={p} className={pay === p ? '' : 'ghost'} style={{ padding: '2px 10px', fontSize: 13 }} onClick={() => { setPay(p); tx.reset() }} disabled={tx.busy} aria-pressed={pay === p}>{p}</button>
                 ))}
             </div>
 

@@ -10,9 +10,10 @@
  * per image. Nothing may crash.
  *
  * Needs playwright. If it is not installed:
- *   npm install --no-save playwright && npx playwright install chromium
+ *   npx -y npm@10.9.9 install --no-save playwright && npx playwright install chromium
  * (`--no-save`: `-D` would rewrite package.json and package-lock.json,
- * and both are part of the source hash the footer shows.)
+ * and both are part of the source hash the footer shows. npm 10, as for
+ * `npm ci`: npm 11.2 and later would put another React into node_modules.)
  *
  *   node tests/run.mjs stress4-image
  */
@@ -40,7 +41,7 @@ if (!chromium) {
     console.log('\n  playwright is not installed. This test needs a real browser,')
     console.log('  because lib/image.ts works with canvas.\n')
     console.log('  Install once (about 300 MB):')
-    console.log('    npm install --no-save playwright     (--no-save: package.json and package-lock.json are part of the source hash and must not change)')
+    console.log('    npx -y npm@10.9.9 install --no-save playwright     (--no-save: package.json and package-lock.json are part of the source hash and must not change; npm 10: npm 11.2 and later would put another React into node_modules)')
     console.log('    npx playwright install chromium')
     console.log('='.repeat(74))
     process.exit(0)

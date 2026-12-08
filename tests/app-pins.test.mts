@@ -56,8 +56,8 @@ console.log(`\n1. THE HAND-OVER: THE BOUND A BOX SHOWED IS THE BOUND ITS TRANSAC
     t('three stars at 1% slippage: the cap is the cost plus 1% — 2,020,000 for 2,000,000 — and the count is the one chosen', s.n === 3 && s.cost.eqn(2_000_000) && s.cap.eqn(2_020_000) && s.feeLamports.isZero(), `cap ${s.cap.toString()}`)
     // no component is run by any test: these lines hold the three calls to the functions that are
     const buy = code('components/BuySell.tsx'), burn = code('components/BurnPanel.tsx'), star = code('components/StarBox.tsx')
-    t('the trade box builds through tradeIxsFor({ found, damm, owner, quote, rebate }) and names no minimum of its own (no builder is called in the component); the rebate rides unless the light is known to be red',
-        /build: \(\) => builtWhileFresh\(\(\) => tradeIxsFor\(\{ found, damm, owner: publicKey, quote, rebate: pot\?\.open !== false \}\), \(\) => quoteFresh\(quoteAt, Date\.now\(\)\)\)/.test(buy)
+    t('the trade box builds through tradeIxsFor({ found, damm, owner, quote, rebate }) and names no minimum of its own (no builder is called in the component); the rebate rides only while the light is known to be green',
+        /build: \(\) => builtWhileFresh\(\(\) => tradeIxsFor\(\{ found, damm, owner: publicKey, quote, rebate: pot\?\.open === true \}\), \(\) => quoteFresh\(quoteAt, Date\.now\(\)\)\)/.test(buy)
         && !/minimumAmountOut\s*:/.test(buy) && !/\b(swapIxs|dammSwapIxs)\(/.test(buy) && !/\.divn\(|\.muln\(/.test(buy.slice(buy.indexOf('async function go()'), buy.indexOf('const leaves'))))
     t('the burn box takes its cap from burnCarried(r, slippagePct) and builds through burnIxsFor(side, { caller, offer: { spend, cap }, state }) — no cap of its own',
         /return \{ reason: null, \.\.\.burnCarried\(r, slippagePct\), effectiveBps \}/.test(burn) && /burnIxsFor\(side, \{ caller: publicKey, offer: \{ spend: o\.spend, cap: o\.cap \}, state \}\)/.test(burn)

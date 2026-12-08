@@ -12,10 +12,11 @@
  *     one v0 transaction, simulates it, sends it through the wallet.
  *   - EVERY TRADE CARRIES the claim of the pool's partner fee into the
  *     burn vault (`claimCurveFeeIx`), the recording of the NIPPIN pool's
- *     price (`recordPriceIx`), the rebate out of the pot (`rewardRide`: the
- *     trader's NIPPIN account where it is missing, then `reward_trade`)
- *     and the registry's `register`/`touch` — all OPTIONAL instructions
- *     under the simulation guard: none of them may block a trade.
+ *     price (`recordPriceIx`), the rebate out of the pot unless the
+ *     caller keeps it out (`rewardRide`: the trader's NIPPIN account
+ *     where it is missing, then `reward_trade`) and the registry's
+ *     `register`/`touch` — all OPTIONAL instructions under the
+ *     simulation guard: none of them may block a trade.
  *   - NO `getProgramAccounts` on the way to a page: a pool is found by
  *     DERIVING its address from the mint and our two configs
  *     (`poolByMint`); the lists come from the registry (lib/registry.ts).
@@ -40,9 +41,11 @@ import {
 } from './constants.ts'
 import {
     claimCurveFeeIx, claimCreationFeeIx, recordPriceIx, ensureVaultAccountsIxs, burnAddresses, amountOf, tokenAmountOf,
-    TOKEN_PROGRAM, rewardRide,
+    TOKEN_PROGRAM, TOKEN_2022_PROGRAM, rewardRide,
 } from './burn.ts'
 import { poolRegistration, registryIxsForTrade, quoteMintOfConfig, type DbcPoolFields } from './registry.ts'
+import { twoEndpoints, connectionFor } from './rpc.ts'
+import type { LaunchReads } from './launchMemo.ts'
 import type { Optional } from './tx.ts'
 
 /*
@@ -401,10 +404,10 @@ export type RideAlong = { instructions: TransactionInstruction[]; optional: Opti
 /**
  * The optional instructions a trade of `found` carries, appended after
  * the trade's own: the vault's quote account if missing, the partner-fee
- * claim into the vault, the NIPPIN price recording, the rebate (unless it
- * is known to be closed), register/touch. Each is marked optional at its
- * position so the guard can drop exactly the one that fails. `offset` is
- * how many instructions precede them.
+ * claim into the vault, the NIPPIN price recording, the rebate (unless
+ * the caller keeps it out), register/touch. Each is marked optional at
+ * its position so the guard can drop exactly the one that fails.
+ * `offset` is how many instructions precede them.
  */
 async function rideAlong(found: FoundPool, payer: PublicKey, offset: number, rebate = true): Promise<RideAlong> {
     const out: TransactionInstruction[] = []
@@ -432,8 +435,9 @@ async function rideAlong(found: FoundPool, payer: PublicKey, offset: number, reb
         const record = recordPriceIx()
         if (record) { optional.push({ index: offset + out.length, kind: 'record' }); out.push(record) }
         // The rebate out of the pot, the creation of the trader's NIPPIN account always in front of it; the program reads
-        // the token's DBC pool to know the swap is one of ours. Not while the rebate is known to be closed — the reward
-        // would land and pay nothing, and a new trader would pay the account's rent for it.
+        // the token's DBC pool to know the swap is one of ours. Not where the caller keeps it out (`rebate: false` — the
+        // trade box, unless its light is known to be green: `tradeIxsFor`, lib/handover.ts): with the rebate closed the
+        // reward would land and pay nothing, and a new trader would pay the account's rent for it.
         if (rebate) {
             const reward = rewardRide(payer, offset + out.length, found.address)
             out.push(...reward.instructions); optional.push(...reward.optional)
@@ -489,7 +493,7 @@ export async function swapIxs(opts: {
     sell: boolean
     minimumAmountOut: BN
     referral: PublicKey | null
-    /** False: the rebate is known to be closed — the reward and the trader's NIPPIN account stay out. */
+    /** False: the reward and the trader's NIPPIN account stay out — what the trade box passes unless its light is known to be green (`tradeIxsFor`, lib/handover.ts). */
     rebate?: boolean
 }): Promise<RideAlong> {
     const tx = await client.pool.swap({
@@ -585,7 +589,7 @@ export function poolCreationFeeSol(): number {
 /** A figure in SOL as the form writes it: without a float's tail ("0.07500000000000001") and without trailing zeros. */
 const solText = (v: number) => String(Number(v.toFixed(6)))
 /**
- * What a launch takes out of the wallet, as the form says it ("Launching costs about 0.075 SOL. 0.045 SOL of it go to
+ * What a launch takes out of the wallet, as the form says it ("Launching costs about 0.075 SOL. 0.045 SOL of it goes to
  * the NIPPIN burn."): the creation fee and the rent of the accounts a launch creates, together; "about", because the
  * rent is an upper figure (lib/constants.ts).
  */
@@ -595,6 +599,40 @@ export function launchTotalSol(): string {
 /** …and the part of it that reaches the burn vault: the creation fee less the tenth Meteora keeps. */
 export function launchBurnSol(): string {
     return solText(POOL_CREATION_FEE_SOL * POOL_CREATION_FEE_VAULT_SHARE)
+}
+
+/**
+ * What the launch form's look at its earlier launches asks the chain (`earlierLaunches`, lib/launchMemo.ts).
+ *
+ * `witnesses`: the two endpoints an expiry is asked of (`confirmSignature`, lib/tx.ts), each through a connection of
+ * its own. A witness is asked for its block height FIRST and then whether the blockhash is still valid: once it is past
+ * the transaction's last block it has seen the whole life of the blockhash, and the "not valid" it answers after that is
+ * "too old" and never "not seen yet". The height is `getEpochInfo`'s: `getBlockHeight` at `confirmed` answers the SLOT
+ * at one of the built-in endpoints (the list in lib/rpc.ts) — a figure far above any block height, which would make
+ * every transaction look past its last block. An answer without a height is no height. The witness's SLOT is the later
+ * of its two answers' — the one the height was said at and the one the word on the blockhash was said at: an endpoint
+ * may answer the two from two nodes, and the look that follows is read at the witnesses' slot, which must not lie
+ * before the slot at which a witness was past the last block.
+ *
+ * `exist`: which of the mints are tokens — accounts a token program owns; only a transaction the mint's own key signed
+ * can make one. An address that merely holds lamports is none: anyone can send some to an address they have seen. One
+ * request through the app's connection, read at `minSlot` or later where one is given.
+ */
+export function launchReads(): LaunchReads {
+    return {
+        witnesses: twoEndpoints().map(e => {
+            const c = connectionFor(e)
+            return async (blockhash: string) => {
+                const { blockHeight, absoluteSlot } = await c.getEpochInfo('confirmed')
+                const said = await c.isBlockhashValid(blockhash, { commitment: 'confirmed' })
+                return { height: blockHeight ?? Number.NaN, valid: said.value, slot: Math.max(absoluteSlot, said.context.slot) }
+            }
+        }),
+        exist: async (mints, minSlot) => {
+            const infos = await (connection as Connection).getMultipleAccountsInfo([...mints], { commitment: 'confirmed', minContextSlot: minSlot })
+            return infos.map(a => a !== null && (a.owner.equals(TOKEN_PROGRAM) || a.owner.equals(TOKEN_2022_PROGRAM)))
+        },
+    }
 }
 
 // --- claiming (the creator's) ----------------------------------------------------------

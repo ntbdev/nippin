@@ -427,8 +427,8 @@ console.log(`\n6. THE APP'S OWN SEND GOES OUT AGAIN UNTIL THE VERDICT\n${line()}
     const own = await tx.sendViaWalletDetailed(signOnly as never, built, endpoint) as Sent
     t('a wallet that only signs: the app sends, once, and hands back the way to send the same bytes again', own.route === 'endpoint' && sent.length === 1 && typeof own.resend === 'function')
     await own.resend?.(); await own.resend?.()
-    t('sent again: the SAME signed bytes, no preflight, and no retries asked of the node (the app repeats, not the node)',
-        sent.length === 3 && sent.every(s => s.bytes === sent[0].bytes && s.options.maxRetries === 0 && s.options.skipPreflight === true), `${sent.length} send(s)`)
+    t('sent again: the SAME signed bytes and no retries asked of the node (the app repeats, not the node) — the first send with the node\'s preflight, the repeats without it',
+        sent.length === 3 && sent.every(s => s.bytes === sent[0].bytes && s.options.maxRetries === 0) && sent.map(s => s.options.skipPreflight).join(',') === 'false,true,true', `${sent.length} send(s): skipPreflight ${sent.map(s => s.options.skipPreflight).join(',')}`)
     const deaf = { ...endpoint, sendRawTransaction: async () => { sent.push({ bytes: '', options: {} }); throw new Error('fetch failed') } } as unknown as Connection
     const lost = await tx.sendViaWalletDetailed(signOnly as never, built, deaf) as Sent
     let threw = false
@@ -506,6 +506,7 @@ console.log(`\n6. THE APP'S OWN SEND GOES OUT AGAIN UNTIL THE VERDICT\n${line()}
 console.log(`\n7. A LAUNCH TRIED AGAIN IS THE SAME TOKEN AND THE SAME FILES\n${line()}`)
 {
     const memoLib = await import('../lib/launchMemo.ts')
+    const shows = (id: string) => ({ uri: `https://arweave.net/${id}`, instantUrl: `https://instant.example/${id}` })
     {
         const memo = new memoLib.LaunchMemo()
         let uploads = 0
@@ -516,12 +517,12 @@ console.log(`\n7. A LAUNCH TRIED AGAIN IS THE SAME TOKEN AND THE SAME FILES\n${l
         memo.payments(['T1'], { txId: 'T1', lamports: 700 })   // click 1's uploader: the wallet signed transfer T1, and it was credited
         const b1 = await memo.file('banner', banner, 'image/webp', upload('B1'))
         const m1 = await memo.file('meta', '{"name":"x"}', 'application/json', upload('M1'))
-        const mint1 = memo.mintFor('creator|x|X|https://arweave.net/M1|SOL')
+        const mint1 = memo.mintFor('creator|x|X|https://arweave.net/M1|SOL', shows('M1'))
         // click 2, nothing changed
         const p2 = await memo.file('image', picture.slice(), 'image/webp', upload('P2'))
         const b2 = await memo.file('banner', banner.slice(), 'image/webp', upload('B2'))
         const m2 = await memo.file('meta', '{"name":"x"}', 'application/json', upload('M2'))
-        const mint2 = memo.mintFor('creator|x|X|https://arweave.net/M1|SOL')
+        const mint2 = memo.mintFor('creator|x|X|https://arweave.net/M1|SOL', shows('M1'))
         t('a second click on an unchanged form uploads nothing: the three files of the first click are used', uploads === 3 && p2.url === p1.url && b2.url === b1.url && m2.url === m1.url, `${uploads} upload(s) for two clicks`)
         t('… and signs with the same mint key: the second transaction creates the same token or nothing', mint2.publicKey.equals(mint1.publicKey) && Buffer.from(mint2.secretKey).equals(Buffer.from(mint1.secretKey)))
         memo.payments([], { txId: 'T1', lamports: 700 })   // click 2's uploader stood on the same credited transfer and signed nothing
@@ -543,12 +544,91 @@ console.log(`\n7. A LAUNCH TRIED AGAIN IS THE SAME TOKEN AND THE SAME FILES\n${l
         t('a changed picture is uploaded; the banner that did not change is not', uploads === 4 && p3.url === 'https://arweave.net/P3' && b3.url === b1.url, `${uploads} upload(s)`)
         const same = await memo.file('image', new Uint8Array([1, 2, 3, 5]), 'image/png', upload('P4'))
         t('the same bytes under another type are another file', uploads === 5 && same.url === 'https://arweave.net/P4')
-        t('another name, another document, another quote or another wallet is another mint', !memo.mintFor('creator|y|X|https://arweave.net/M1|SOL').publicKey.equals(mint1.publicKey) && !memo.mintFor('creator|x|X|https://arweave.net/M1|USDC').publicKey.equals(mint1.publicKey))
+        t('another name, another document, another quote or another wallet is another mint', !memo.mintFor('creator|y|X|https://arweave.net/M1|SOL', shows('M1')).publicKey.equals(mint1.publicKey) && !memo.mintFor('creator|x|X|https://arweave.net/M1|USDC', shows('M1')).publicKey.equals(mint1.publicKey))
+        const none = memo.attempted().length
+        memo.sent('creator|x|X|https://arweave.net/M1|USDC', null)       // the wallet declined that one: nothing left the app
+        memo.sent('creator|x|X|https://arweave.net/M1|SOL', 'sig1', { blockhash: 'H1', lastValidBlockHeight: 77 })
+        memo.sent('no such launch', 'sig?')
+        const attempted = memo.attempted()
+        t('the form\'s earlier launches are the keys a transaction was begun with — not a key that was made and never used — in the order the keys were made, each with what its launch shows and what its run left behind',
+            none === 0 && attempted.length === 2 && attempted[0].mint.equals(mint1.publicKey) && attempted[0].id === 'creator|x|X|https://arweave.net/M1|SOL' && attempted[0].shows.uri === 'https://arweave.net/M1'
+            && attempted[0].shows.instantUrl === 'https://instant.example/M1' && attempted[0].signature === 'sig1' && JSON.stringify(attempted[0].out) === '[{"blockhash":"H1","lastValidBlockHeight":77}]'
+            && attempted[1].id === 'creator|x|X|https://arweave.net/M1|USDC' && attempted[1].signature === null && attempted[1].out.length === 0, `${none} → ${attempted.length} key(s)`)
+        {
+            // the transaction a key's token was created by — the link of a launch found to have landed — where that can be told
+            const L = 'creator|l|L|https://arweave.net/ML|SOL'
+            /** One key and its runs, each with the signature it left (or none) and whether its transaction could still land when it ended: `landedBy/signature`. */
+            const by = (runs: [string | null, boolean][]) => {
+                const m = new memoLib.LaunchMemo(); m.mintFor(L, shows('ML'))
+                runs.forEach(([signature, couldLand], n) => m.sent(L, signature, couldLand ? { blockhash: `H${n}`, lastValidBlockHeight: 77 + n } : null))
+                const a = m.attempted()[0]
+                return `${a.landedBy}/${a.signature}`
+            }
+            const told = [
+                by([['S1', true]]),                    // one transaction that could still land
+                by([['S1', true], ['S2', false]]),     // …and a second run whose transaction landed and failed: the token is the first one's
+                by([['S0', false], ['S1', true]]),     // a run whose transaction landed and failed, then one that could still land
+                by([['S1', true], [null, false]]),     // …and a click the wallet declined
+                by([['S1', true], ['S1', true]]),      // the same transaction on its way twice
+            ]
+            t('the transaction a key\'s token was created by can be told where ONE transaction of the key alone could still land when its run ended, and its signature is known: a run before or after it whose transaction landed and failed, a click the wallet declined and the same transaction a second time change nothing — and the key\'s last signature stays what it was',
+                told.join(' ') === 'S1/S1 S1/S2 S1/S1 S1/S1 S1/S1', told.join(' '))
+            const untold = [
+                by([['S1', true], ['S2', true]]),      // two that could still land
+                by([[null, true]]),                    // one that could still land, its signature not known (a wallet that sends by itself)
+                by([[null, true], ['S2', true]]),
+                by([['S1', true], [null, true]]),
+                by([['S1', false]]),                   // none that could: its transaction landed and failed
+                by([[null, false]]),
+            ]
+            t('…and cannot be told where two of them could still land, where one of them left no signature, or where none could: no transaction is named then',
+                untold.join(' ') === 'null/S2 null/null null/S2 null/S1 null/S1 null/null', untold.join(' '))
+        }
         // the form's first click, and every click after one has reached its transaction
         const fresh = new memoLib.LaunchMemo()
         const before = fresh.reachedTransaction()
-        fresh.mintFor('creator|x|X|https://arweave.net/M1|SOL')
+        fresh.mintFor('creator|x|X|https://arweave.net/M1|SOL', shows('M1'))
         t('a form whose click has been handed a mint key has reached its transaction; a new form has not', !before && fresh.reachedTransaction())
+        {
+            // another wallet on the same page: what was the first wallet's goes, its keys stay
+            const page = new memoLib.LaunchMemo()
+            page.forWallet('ONE')
+            const pic = await page.file('image', picture, 'image/webp', async () => ({ ok: true as const, url: 'https://arweave.net/P-ONE' }))
+            page.payments(['T1'], { txId: 'T1', lamports: 700 })
+            const one = memoLib.launchIdOf({ creator: 'ONE', name: 'x', symbol: 'X', document: 'https://arweave.net/M-ONE', quote: 'SOL' })
+            const key = page.mintFor(one, shows('M-ONE'))
+            page.sent(one, 'sigONE', { blockhash: 'H1', lastValidBlockHeight: 77 })
+            page.forWallet('ONE')
+            const same = page.has('image', picture, 'image/webp') && page.paid() === 700 && page.reachedTransaction() && page.kept<{ url: string }>('image', picture, 'image/webp')?.url === pic.url
+            page.forWallet('TWO')
+            const a = page.attempted()
+            t('the same wallet again forgets nothing; ANOTHER wallet starts without the first one\'s uploads, without what it paid and as a wallet that has reached no transaction — and with every key the first one began: its launch may still land',
+                same && !page.has('image', picture, 'image/webp') && page.kept('image', picture, 'image/webp') === null && page.paid() === 0 && !page.reachedTransaction()
+                && a.length === 1 && a[0].id === one && a[0].mint.equals(key.publicKey) && a[0].signature === 'sigONE' && JSON.stringify(a[0].out) === '[{"blockhash":"H1","lastValidBlockHeight":77}]'
+                && page.mintFor(one, shows('M-ONE')).publicKey.equals(key.publicKey), `${a.length} key(s) kept`)
+            t('a launch is known by its creator, name, symbol, document address and quote — one more or one less is another launch',
+                one === 'ONE|x|X|https://arweave.net/M-ONE|SOL' && new Set([one, ...(['creator', 'name', 'symbol', 'document', 'quote'] as const).map(k => memoLib.launchIdOf({ creator: 'ONE', name: 'x', symbol: 'X', document: 'https://arweave.net/M-ONE', quote: 'SOL', [k]: 'other' }))]).size === 6)
+        }
+        {
+            // the launch a click makes, known before anything is uploaded — only when every file of it is one the form has kept
+            const kept = new memoLib.LaunchMemo()
+            const up = (id: string) => async () => ({ ok: true as const, url: `https://arweave.net/${id}` })
+            const docOf = (name: string) => (imageUrl: string, bannerUrl: string | undefined) => ({ name, symbol: 'X', json: JSON.stringify({ name, image: imageUrl, banner: bannerUrl ?? null }) })
+            const img = { bytes: picture, mime: 'image/webp' }, ban = { bytes: banner, mime: 'image/webp' }
+            const none = memoLib.knownLaunch(kept, 'ONE', 'SOL', { image: img, banner: null, document: docOf('x') })
+            await kept.file('image', picture, 'image/webp', up('P'))
+            const onlyPicture = memoLib.knownLaunch(kept, 'ONE', 'SOL', { image: img, banner: null, document: docOf('x') })
+            await kept.file('meta', docOf('x')('https://arweave.net/P', undefined).json, 'application/json', up('M'))
+            const all = memoLib.knownLaunch(kept, 'ONE', 'SOL', { image: img, banner: null, document: docOf('x') })
+            const renamed = memoLib.knownLaunch(kept, 'ONE', 'SOL', { image: img, banner: null, document: docOf('y') })
+            const otherPicture = memoLib.knownLaunch(kept, 'ONE', 'SOL', { image: { bytes: new Uint8Array([9, 9]), mime: 'image/webp' }, banner: null, document: docOf('x') })
+            const withBanner = memoLib.knownLaunch(kept, 'ONE', 'SOL', { image: img, banner: ban, document: docOf('x') })
+            const noDocument = memoLib.knownLaunch(kept, 'ONE', 'SOL', { image: img, banner: null, document: () => null })
+            const usdc = memoLib.knownLaunch(kept, 'ONE', 'USDC', { image: img, banner: null, document: docOf('x') })
+            t('a click\'s launch is known before anything is uploaded only when it uploads nothing — the picture, the banner if there is one and the document they give are all kept: then it is that launch\'s id; a changed name, picture or banner, or a document that cannot be made, is a launch not known yet',
+                none === null && onlyPicture === null && all === memoLib.launchIdOf({ creator: 'ONE', name: 'x', symbol: 'X', document: 'https://arweave.net/M', quote: 'SOL' })
+                && renamed === null && otherPicture === null && withBanner === null && noDocument === null && usdc === memoLib.launchIdOf({ creator: 'ONE', name: 'x', symbol: 'X', document: 'https://arweave.net/M', quote: 'USDC' }), `${all}`)
+        }
         // an upload that failed is not kept as if it had been made
         const memo2 = new memoLib.LaunchMemo()
         let tries = 0
@@ -556,15 +636,400 @@ console.log(`\n7. A LAUNCH TRIED AGAIN IS THE SAME TOKEN AND THE SAME FILES\n${l
         const f1 = await memo2.file('image', picture, 'image/webp', failing), f2 = await memo2.file('image', picture, 'image/webp', failing)
         t('an upload that failed is tried again by the next click', !f1.ok && f2.ok && tries === 2)
     }
+
+    // --- The form's earlier launches, asked about before a click uploads or builds (`earlierLaunches`, lib/launchMemo.ts) ---
+    {
+        const { LaunchMemo, earlierLaunches, heldKey, lookAgain, launchFailureKey, LOOK_TRIES, LOOK_PAUSE_MS } = memoLib
+        type Reads = import('../lib/launchMemo.ts').LaunchReads
+        type Earlier = import('../lib/launchMemo.ts').Earlier
+        const fast = { pauseMs: 1 }
+        const A = 'creator|a|A|https://arweave.net/DA|SOL', B = 'creator|b|B|https://arweave.net/DB|SOL'
+        const HASH = 'EkSnNWid2cvwEVnVx9aBqawnmiCNiDgp3gUdkDPTKN1N', LAST = 1_000, SLOT = 50_000
+        /**
+         * A chain of the test's own. `witnesses`: what each says of its height and of the blockhash, or `null` for one that cannot be
+         * asked. `tokens`: the mints that exist. `lookAt`: the slot the node of the look stands at, call after call (the last one
+         * stays); a node behind `minSlot` refuses, and one that is behind sees no token that landed since. `lookFails`: how many
+         * looks fail before one answers.
+         */
+        const chain = (o: { witnesses: ({ height: number; valid: boolean; slot: number } | null)[]; tokens?: PublicKey[]; lookAt?: number[]; lookFails?: number; lookSays?: unknown }) => {
+            const asked = { witnesses: 0, looks: 0, minSlots: [] as (number | undefined)[] }
+            const reads: Reads = {
+                witnesses: o.witnesses.map(w => async () => { asked.witnesses++; if (!w) throw new Error('this witness cannot be asked'); return w }),
+                exist: async (mints, minSlot) => {
+                    const n = asked.looks++; asked.minSlots.push(minSlot)
+                    if (n < (o.lookFails ?? 0)) throw new Error('the read failed')
+                    if (o.lookSays !== undefined) return o.lookSays as boolean[]
+                    const at = o.lookAt ? o.lookAt[Math.min(n, o.lookAt.length - 1)] : SLOT
+                    if (minSlot !== undefined && at < minSlot) throw new Error('Minimum context slot has not been reached')
+                    return mints.map(m => at >= SLOT && (o.tokens ?? []).some(x => x.equals(m)))
+                },
+            }
+            return { reads, asked }
+        }
+        const current = (height: number) => ({ height, valid: height <= LAST, slot: SLOT })
+        const stateOf = async (p: Promise<Earlier>) => { try { const e = await p; return e.state === 'clear' ? 'clear' : `${e.state}:${e.key.id}` } catch { return 'throws' } }
+        /** A form whose first launch (key A) left it; `out`: its transaction may still land. */
+        const formAfterA = (out: boolean) => {
+            const memo = new LaunchMemo()
+            const a = memo.mintFor(A, shows('DA'))
+            memo.sent(A, 'sigA', out ? { blockhash: HASH, lastValidBlockHeight: LAST } : null)
+            return { memo, a: a.publicKey }
+        }
+
+        // the single cases
+        {
+            const c = chain({ witnesses: [current(900), current(900)] })
+            const first = await stateOf(earlierLaunches(new LaunchMemo(), null, c.reads, fast)), known = await stateOf(earlierLaunches(new LaunchMemo(), A, c.reads, fast))
+            const unused = new LaunchMemo(); unused.mintFor(A, shows('DA')); unused.mintFor(B, shows('DB'))   // keys made, and the build failed before any wallet was asked
+            const second = await stateOf(earlierLaunches(unused, B, c.reads, fast)), still = await stateOf(earlierLaunches(unused, null, c.reads, fast))
+            t('a form no transaction was begun on asks the chain nothing — on its first click, and after a click whose build failed before the wallet: both are clear, whether the click\'s launch is known yet or not',
+                first === 'clear' && known === 'clear' && second === 'clear' && still === 'clear' && c.asked.witnesses === 0 && c.asked.looks === 0, `${first} / ${second}; ${c.asked.looks} look(s)`)
+        }
+        {
+            const f = formAfterA(true), c = chain({ witnesses: [current(900), current(900)] })
+            const same = await stateOf(earlierLaunches(f.memo, A, c.reads, fast))
+            t('the unchanged form, its earlier transaction still on its way: clear — the same key makes the same token or nothing — and no witness is asked',
+                same === 'clear' && c.asked.witnesses === 0 && c.asked.looks === 1 && c.asked.minSlots[0] === undefined, `${same}; ${c.asked.witnesses} witness request(s)`)
+        }
+        {
+            const f = formAfterA(true), c = chain({ witnesses: [current(900), current(900)], tokens: [f.a] })
+            const e = await earlierLaunches(f.memo, A, c.reads, fast)
+            t('the unchanged form, and its earlier launch has landed after all: the click is told so, with that key\'s mint, the transaction it was created by and its document',
+                e.state === 'landed' && e.key.mint.equals(f.a) && e.key.landedBy === 'sigA' && e.key.signature === 'sigA' && e.key.shows.uri === 'https://arweave.net/DA' && e.key.shows.instantUrl === 'https://instant.example/DA', e.state)
+        }
+        {
+            // the unchanged form was sent a second time while the first transaction was on its way; the first one landed, and the second landed and failed
+            const f = formAfterA(true), c = chain({ witnesses: [current(900), current(900)], tokens: [f.a] })
+            f.memo.sent(A, 'sigA2', null)
+            const e = await earlierLaunches(f.memo, A, c.reads, fast)
+            const twice = formAfterA(true); twice.memo.sent(A, 'sigA2', { blockhash: 'H2', lastValidBlockHeight: LAST + 40 })
+            const e2 = await earlierLaunches(twice.memo, A, chain({ witnesses: [current(900), current(900)], tokens: [twice.a] }).reads, fast)
+            t('a launch sent twice — the first transaction landed, the second landed and failed: the token is shown with the FIRST transaction, not with the last one the key signed; where both could still land, with none',
+                e.state === 'landed' && e.key.mint.equals(f.a) && e.key.landedBy === 'sigA' && e.key.signature === 'sigA2'
+                && e2.state === 'landed' && e2.key.mint.equals(twice.a) && e2.key.landedBy === null && e2.key.signature === 'sigA2', e.state === 'landed' ? `${e.key.landedBy}` : e.state)
+        }
+        {
+            const f = formAfterA(false); f.memo.mintFor(B, shows('DB'))
+            const c = chain({ witnesses: [current(900), current(900)], tokens: [f.a] })
+            const e = await earlierLaunches(f.memo, B, c.reads, fast)
+            t('the form was CHANGED, and the launch it made before the change has landed: the click is shown the EARLIER token and its document, not its own',
+                e.state === 'landed' && e.key.id === A && e.key.mint.equals(f.a) && e.key.shows.uri === 'https://arweave.net/DA', e.state === 'landed' ? e.key.id : e.state)
+            const before = await earlierLaunches(f.memo, null, c.reads, fast)
+            t('…and so is a click that will upload first — its launch not known yet: the same token, before any file goes up', before.state === 'landed' && before.key.id === A && before.key.mint.equals(f.a))
+        }
+        {
+            const f = formAfterA(true); f.memo.mintFor(B, shows('DB'))
+            const c = chain({ witnesses: [current(900), current(900)] })
+            const e = await earlierLaunches(f.memo, B, c.reads, fast)
+            t('the form was changed while the earlier transaction can still land: the click with the new key is held — `pending`, with the earlier key and its signature',
+                e.state === 'pending' && e.key.id === A && e.key.signature === 'sigA' && c.asked.witnesses === 2 && f.memo.attempted()[0].out.length === 1, e.state)
+            const last = chain({ witnesses: [{ height: LAST, valid: false, slot: SLOT }, { height: LAST, valid: false, slot: SLOT }] })
+            const atLast = await stateOf(earlierLaunches(f.memo, B, last.reads, fast))
+            t('…held at the transaction\'s last block too: a witness AT that block is not past it, whatever it calls the blockhash', atLast === `pending:${A}`, atLast)
+        }
+        {
+            // a click that will upload makes a launch not known yet (`thisId` null): every earlier key is another key — the form's own from before too
+            const f = formAfterA(true)
+            const young = chain({ witnesses: [current(900), current(900)] }), over = chain({ witnesses: [current(LAST + 1), current(LAST + 1)] })
+            const held = await stateOf(earlierLaunches(f.memo, null, young.reads, fast))
+            const free = await stateOf(earlierLaunches(f.memo, null, over.reads, fast))
+            t('a click that will upload first — the form changed, or another wallet on it — is held while the earlier transaction can still land, before a file goes up; once that is over it is clear',
+                held === `pending:${A}` && young.asked.witnesses === 2 && free === 'clear' && over.asked.minSlots[0] === SLOT, `${held} → ${free}`)
+        }
+        {
+            // why a click is held: a witness says the transaction can still land ("wait a moment") — or none says so and fewer than two could be asked
+            const witnessedBy = async (witnesses: ({ height: number; valid: boolean; slot: number } | null)[]) => {
+                const f = formAfterA(true); f.memo.mintFor(B, shows('DB'))
+                const e = await earlierLaunches(f.memo, B, chain({ witnesses }).reads, fast)
+                return e.state === 'pending' ? `${e.witnessed}:${heldKey(e)}` : e.state
+            }
+            const wait = 'true:launchEarlierPending', cannot = 'false:launchEarlierUnchecked'
+            const lagging = { height: LAST - 400, valid: false, slot: SLOT - 900 }
+            const got = [
+                await witnessedBy([current(900), current(900)]), await witnessedBy([current(900)]), await witnessedBy([current(900), null]), await witnessedBy([lagging, lagging]),
+                await witnessedBy([current(LAST + 1), lagging]), await witnessedBy([{ height: LAST + 1, valid: true, slot: SLOT }, current(LAST + 1)]),
+                await witnessedBy([current(LAST + 50)]), await witnessedBy([current(LAST + 50), null]), await witnessedBy([null, null]), await witnessedBy([]),
+                await witnessedBy([{ height: LAST + 1, valid: false, slot: Number.NaN }, current(LAST + 1)]), await witnessedBy([{ height: LAST + 1, valid: 'false' as unknown as boolean, slot: SLOT }, current(LAST + 1)]),
+                await witnessedBy([{ height: Number.NaN, valid: false, slot: SLOT }, current(LAST + 1)]),   // a witness that named no height has said nothing — not "it can still land"
+            ]
+            t('a held click is told the true reason: "Wait a moment" where a witness that answered says the earlier transaction can still land — by its height or by the blockhash; where none says so and fewer than two answered in words the form can read, that it cannot be checked now',
+                got.join(' ') === [wait, wait, wait, wait, wait, wait, cannot, cannot, cannot, cannot, cannot, cannot, cannot].join(' '), got.join(' '))
+            const two = new LaunchMemo(); two.mintFor(A, shows('DA')); two.sent(A, 'sigA', { blockhash: HASH, lastValidBlockHeight: LAST }); two.sent(A, 'sigA2', { blockhash: 'H2', lastValidBlockHeight: LAST + 5_000 }); two.mintFor(B, shows('DB'))
+            // the one witness that answers stands nine blocks past the first transaction's last block and far before the second's
+            const mixed = await earlierLaunches(two, B, { witnesses: [async () => current(LAST + 9), async () => { throw new Error('cannot be asked') }], exist: async m => m.map(() => false) }, fast)
+            t('…and of two earlier transactions — one that the single witness calls over, one that it calls alive — the click waits for the one that is alive', mixed.state === 'pending' && mixed.witnessed === true && two.attempted()[0].out.length === 2)
+            const C = 'creator|c|C|https://arweave.net/DC|SOL'
+            const both = new LaunchMemo(); both.mintFor(A, shows('DA')); both.sent(A, 'sigA', { blockhash: HASH, lastValidBlockHeight: LAST }); both.mintFor(C, shows('DC')); both.sent(C, 'sigC', { blockhash: 'H3', lastValidBlockHeight: LAST }); both.mintFor(B, shows('DB'))
+            const firstHeld = await earlierLaunches(both, B, chain({ witnesses: [current(900), current(900)] }).reads, fast)
+            t('…and of two earlier keys whose transactions can both still land, the click is held with the key that was made first', firstHeld.state === 'pending' && firstHeld.key.id === A && firstHeld.key.signature === 'sigA', firstHeld.state === 'pending' ? firstHeld.key.id : firstHeld.state)
+        }
+        {
+            const f = formAfterA(true); f.memo.mintFor(B, shows('DB'))
+            const c = chain({ witnesses: [{ height: LAST + 1, valid: false, slot: SLOT - 3 }, { height: LAST + 7, valid: false, slot: SLOT }] })
+            const e = await stateOf(earlierLaunches(f.memo, B, c.reads, fast))
+            t('two witnesses past the last block, both calling the blockhash no longer valid, and no token at their slot or later: clear — and the look was read at the later witness\'s slot',
+                e === 'clear' && c.asked.witnesses === 2 && c.asked.looks === 1 && c.asked.minSlots[0] === SLOT, `${e}; minSlot ${c.asked.minSlots[0]}`)
+            const again = chain({ witnesses: [current(LAST + 9), current(LAST + 9)] })
+            const second = await stateOf(earlierLaunches(f.memo, B, again.reads, fast))
+            t('…and what is over is forgotten: the next click asks no witness about it', second === 'clear' && f.memo.attempted()[0].out.length === 0 && again.asked.witnesses === 0, `${again.asked.witnesses} witness request(s)`)
+        }
+        {
+            const f = formAfterA(true); f.memo.mintFor(B, shows('DB'))
+            const c = chain({ witnesses: [current(LAST + 1), current(LAST + 1)], tokens: [f.a] })
+            const e = await stateOf(earlierLaunches(f.memo, B, c.reads, fast))
+            t('two witnesses past the last block, and the token is there — it landed in its last blocks: `landed`, never clear', e === `landed:${A}`, e)
+        }
+        {
+            // the node of the look is behind the witnesses: it has not seen the block the token landed in
+            const f = formAfterA(true); f.memo.mintFor(B, shows('DB'))
+            const behind = chain({ witnesses: [current(LAST + 1), current(LAST + 1)], tokens: [f.a], lookAt: [SLOT - 40] })
+            const e1 = await stateOf(earlierLaunches(f.memo, B, behind.reads, fast))
+            t(`a look answered by a node BEHIND the witnesses is no answer: it is refused at their slot, made ${LOOK_TRIES} times and then thrown — never "no token"`,
+                e1 === 'throws' && behind.asked.looks === LOOK_TRIES && behind.asked.minSlots.every(s => s === SLOT) && f.memo.attempted()[0].out.length === 1, `${e1}; ${behind.asked.looks} look(s)`)
+            const catches = chain({ witnesses: [current(LAST + 1), current(LAST + 1)], tokens: [f.a], lookAt: [SLOT - 40, SLOT - 2, SLOT] })
+            const e2 = await stateOf(earlierLaunches(f.memo, B, catches.reads, fast))
+            t('…and once that node has caught up, the look finds the token', e2 === `landed:${A}` && catches.asked.looks === 3, `${e2}; ${catches.asked.looks} look(s)`)
+        }
+        {
+            const f = formAfterA(true); f.memo.mintFor(B, shows('DB'))
+            const one = await stateOf(earlierLaunches(f.memo, B, chain({ witnesses: [current(LAST + 50)] }).reads, fast))
+            const down = await stateOf(earlierLaunches(f.memo, B, chain({ witnesses: [current(LAST + 50), null] }).reads, fast))
+            const none = await stateOf(earlierLaunches(f.memo, B, chain({ witnesses: [] }).reads, fast))
+            t('one witness is not two: with a single endpoint, with one that cannot be asked, or with none, the earlier transaction stays pending',
+                one === `pending:${A}` && down === `pending:${A}` && none === `pending:${A}` && f.memo.attempted()[0].out.length === 1, `${one} / ${down} / ${none}`)
+        }
+        {
+            // a node that is behind does not know a young blockhash yet and calls it "not valid" as well
+            const f = formAfterA(true); f.memo.mintFor(B, shows('DB'))
+            const young = { height: LAST - 400, valid: false, slot: SLOT - 900 }
+            const both = await stateOf(earlierLaunches(f.memo, B, chain({ witnesses: [young, young] }).reads, fast))
+            const oneOf = await stateOf(earlierLaunches(f.memo, B, chain({ witnesses: [current(LAST + 1), young] }).reads, fast))
+            t('"not valid" from a witness that is not past the last block is "not seen yet", not "too old": two such witnesses, or one beside a witness that is past, leave it pending',
+                both === `pending:${A}` && oneOf === `pending:${A}`, `${both} / ${oneOf}`)
+            // …and a last block that was named too low does not make a blockhash old that a witness still calls valid
+            const low = new LaunchMemo(); low.mintFor(A, shows('DA')); low.sent(A, null, { blockhash: HASH, lastValidBlockHeight: 0 }); low.mintFor(B, shows('DB'))
+            const lied = await stateOf(earlierLaunches(low, B, chain({ witnesses: [{ height: 900, valid: true, slot: SLOT }, { height: 900, valid: true, slot: SLOT }] }).reads, fast))
+            const unknown = new LaunchMemo(); unknown.mintFor(A, shows('DA')); unknown.sent(A, null, { blockhash: '', lastValidBlockHeight: Number.POSITIVE_INFINITY }); unknown.mintFor(B, shows('DB'))
+            const never = await stateOf(earlierLaunches(unknown, B, chain({ witnesses: [{ height: 9e15, valid: false, slot: SLOT }, { height: 9e15, valid: false, slot: SLOT }] }).reads, fast))
+            t('a last block named too low is not believed over a witness that calls the blockhash valid; a transaction whose blockhash the app does not hold is past no block',
+                lied === `pending:${A}` && never === `pending:${A}`, `${lied} / ${never}`)
+            const odd = await stateOf(earlierLaunches(f.memo, B, chain({ witnesses: [{ height: LAST + 1, valid: false, slot: Number.NaN }, current(LAST + 1)] }).reads, fast))
+            const word = await stateOf(earlierLaunches(f.memo, B, chain({ witnesses: [{ height: LAST + 1, valid: 'false' as unknown as boolean, slot: SLOT }, current(LAST + 1)] }).reads, fast))
+            t('a witness whose answer carries no slot, or anything but a plain "not valid", has not said "past"', odd === `pending:${A}` && word === `pending:${A}`, `${odd} / ${word}`)
+        }
+        {
+            const f = formAfterA(false)
+            const twice = chain({ witnesses: [], lookFails: LOOK_TRIES - 1 }), thrice = chain({ witnesses: [], lookFails: LOOK_TRIES })
+            const e1 = await stateOf(earlierLaunches(f.memo, A, twice.reads, fast)), e2 = await stateOf(earlierLaunches(f.memo, A, thrice.reads, fast))
+            const unknownYet = await stateOf(earlierLaunches(f.memo, null, chain({ witnesses: [], lookFails: 99 }).reads, fast))
+            t(`a look that fails is made again, ${LOOK_TRIES} times in all (${LOOK_PAUSE_MS} ms apart); failing still it is thrown — for a click whose launch is known and for one that will upload — and never taken for "no token"`,
+                e1 === 'clear' && twice.asked.looks === LOOK_TRIES && e2 === 'throws' && thrice.asked.looks === LOOK_TRIES && unknownYet === 'throws' && LOOK_TRIES >= 2 && LOOK_PAUSE_MS >= 500, `${e1} after ${twice.asked.looks}; ${e2} after ${thrice.asked.looks}`)
+            const short = await stateOf(earlierLaunches(f.memo, A, chain({ witnesses: [], lookSays: [] }).reads, fast))
+            const words = await stateOf(earlierLaunches(f.memo, A, chain({ witnesses: [], lookSays: ['no'] }).reads, fast))
+            const nothing = await stateOf(earlierLaunches(f.memo, A, chain({ witnesses: [], lookSays: [null] }).reads, fast))
+            t('a look that answers for another list, or with anything but a yes or a no for each key, has not answered', short === 'throws' && words === 'throws' && nothing === 'throws', `${short} / ${words} / ${nothing}`)
+            let n = 0, slept = 0
+            const started = Date.now()
+            const got = await lookAgain(async () => { if (++n < 3) throw new Error('x'); return n }, { tries: 3, pauseMs: 30 })
+            slept = Date.now() - started
+            t('the pause between two looks is kept', got === 3 && slept >= 55, `${slept} ms for two pauses of 30`)
+        }
+        {
+            // an address that only holds lamports is no token — what the form's own reads answer is in the block below
+            const f = formAfterA(true); f.memo.mintFor(B, shows('DB'))
+            const first = await stateOf(earlierLaunches(f.memo, B, chain({ witnesses: [current(900), current(900)] }).reads, fast))
+            const landedNow = await stateOf(earlierLaunches(f.memo, B, chain({ witnesses: [current(950), current(950)], tokens: [f.a] }).reads, fast))
+            t('the story of the gap this closes: "sent but not confirmed", the form changed, Launch pressed again at once — held; the earlier launch lands — shown, and no second key ever built',
+                first === `pending:${A}` && landedNow === `landed:${A}`, `${first} → ${landedNow}`)
+        }
+
+        // THE MATRIX. The earlier launch (key A) in every state it can be in; the next click on the unchanged form (key A) and on a
+        // changed one (key B); the witnesses and the node of the look in every state THEY can be in. Each case is held against the
+        // truth of the test's chain, not against the function's own rule:
+        //   SAFE  a click is `clear` — it builds — only when no token of A exists and, for another key, A's transaction can no longer land;
+        //   TRUE  `landed` is said only of a token that exists, and it is A's;
+        //   LIVE  two witnesses that answer for the chain as it is, and a look that answers, give the one right answer.
+        {
+            const earlier = [
+                { name: 'never left the app', out: false, token: false, height: 900 },
+                { name: 'on its way, young', out: true, token: false, height: 900 },
+                { name: 'on its way, at its last block', out: true, token: false, height: LAST },
+                { name: 'expired, not landed', out: true, token: false, height: LAST + 1 },
+                { name: 'landed while young, unheard', out: true, token: true, height: 950 },
+                { name: 'landed in its last blocks, unheard', out: true, token: true, height: LAST + 1 },
+            ]
+            const lagging = { height: LAST - 400, valid: false, slot: SLOT - 900 }   // has not seen the blockhash yet
+            const witnessStates: { name: string; honest: boolean; of: (h: number) => ({ height: number; valid: boolean; slot: number } | null)[] }[] = [
+                { name: 'both current', honest: true, of: h => [current(h), current(h)] },
+                { name: 'second behind', honest: false, of: h => [current(h), lagging] },
+                { name: 'both behind', honest: false, of: () => [lagging, lagging] },
+                { name: 'second cannot be asked', honest: false, of: h => [current(h), null] },
+                { name: 'one witness only', honest: false, of: h => [current(h)] },
+                { name: 'first says "past" whatever the chain', honest: false, of: h => [{ height: LAST + 500, valid: false, slot: SLOT }, current(h)] },
+            ]
+            const lookStates: { name: string; answers: boolean; lookAt?: number[]; lookFails?: number }[] = [
+                { name: 'answers', answers: true },
+                { name: 'behind twice, then caught up', answers: true, lookAt: [SLOT - 40, SLOT - 1, SLOT] },
+                { name: 'behind for good', answers: false, lookAt: [SLOT - 40] },
+                { name: 'fails twice, then answers', answers: true, lookFails: 2 },
+                { name: 'fails for good', answers: false, lookFails: 99 },
+            ]
+            let cases = 0
+            const unsafe: string[] = [], untrue: string[] = [], dead: string[] = [], misled: string[] = []
+            for (const a of earlier) for (const changed of [false, true]) for (const w of witnessStates) for (const l of lookStates) {
+                cases++
+                const f = formAfterA(a.out)
+                if (changed) f.memo.mintFor(B, shows('DB'))
+                const said = w.of(a.height)
+                const c = chain({ witnesses: said, tokens: a.token ? [f.a] : [], lookAt: l.lookAt, lookFails: l.lookFails })
+                const e = await earlierLaunches(f.memo, changed ? B : A, c.reads, fast).catch(() => null)
+                const got = e === null ? 'throws' : e.state === 'clear' ? 'clear' : `${e.state}:${e.key.id}`
+                // the reason a held click is given, against what the witnesses of the case said
+                if (e?.state === 'pending' && e.witnessed !== said.some(s => s !== null && !(s.height > LAST && s.valid === false))) misled.push(`${a.name} / ${w.name}: witnessed ${e.witnessed}`)
+                const label = `${a.name} / ${changed ? 'changed' : 'unchanged'} / ${w.name} / look ${l.name}: ${got}`
+                const canStillLand = a.out && !a.token && a.height <= LAST
+                if (got === 'clear' && changed && (a.token || canStillLand)) unsafe.push(label)
+                if (got.startsWith('landed') && (!a.token || got !== `landed:${A}`)) untrue.push(label)
+                if (got.startsWith('pending') && (!changed || !a.out || got !== `pending:${A}`)) untrue.push(label)
+                if (w.honest && l.answers && !l.lookAt) {
+                    const want = a.token ? `landed:${A}` : changed && canStillLand ? `pending:${A}` : 'clear'
+                    if (got !== want) dead.push(`${label} (want ${want})`)
+                }
+            }
+            t(`${cases} cases — the earlier launch in 6 states, the form unchanged and changed, the witnesses in 6 states, the look in 5: SAFE in every one`, cases === 360 && unsafe.length === 0, unsafe.slice(0, 2).join('; '))
+            t('…TRUE in every one: `landed` only of a token that exists, `pending` only of another key\'s transaction', untrue.length === 0, untrue.slice(0, 2).join('; '))
+            t('…and LIVE: two witnesses that answer for the chain as it is and a look that answers give the one right answer', dead.length === 0, dead.slice(0, 2).join('; '))
+            t('…and a held click is never told "wait a moment" unless a witness that answered says the earlier transaction can still land, nor "it cannot be checked" where one says so', misled.length === 0, misled.slice(0, 2).join('; '))
+        }
+
+        // which failures leave a transaction on its way, and which have the form's own sentence
+        {
+            const kinds = ['noEndpoint', 'sendRefused', 'simulationFailed', 'tooLarge', 'rejected', 'walletUnsupported', 'walletTampered', 'walletFailed', 'failed', 'expired', 'unknown'] as const
+            const may = kinds.filter(k => tx.mayStillLand(new tx.TxError(k, 'x'), true))
+            const unasked = kinds.filter(k => tx.mayStillLand(new tx.TxError(k, 'x'), false))
+            t('of the eleven ways a run can fail, two leave its transaction on its way — "sent but not confirmed" and its kin, and "expired", which is two endpoints\' word on the blockhash alone — and none before the wallet was asked; an error that is none of the eleven counts as "sent but not confirmed"',
+                may.join(',') === 'expired,unknown' && unasked.length === 0 && tx.mayStillLand(new Error('anything'), true) && !tx.mayStillLand(new Error('anything'), false) && kinds.every(k => typeof tx.txErrorKey(new tx.TxError(k, 'x')) === 'string'), may.join(','))
+            const own = ['txSimulationFailed', 'txWalletTampered', 'txWalletFailed', 'txWalletGuardFailed', 'txFailed', 'txExpired']
+            const dictionary = text('lib/i18n.tsx')
+            const sentences = (key: string) => [...dictionary.matchAll(new RegExp(`^\\s+${key}: '((?:[^'\\\\]|\\\\.)*)',`, 'gm'))].map(m => m[1])
+            const TAIL = ['Do not reload this page: press Launch again here. The same token address is used, so no second token can be created.', '请不要刷新本页面：直接在此再次点击“发行”。系统会使用同一个代币地址，因此不会创建第二个代币。']
+            const AFTER = [' If it happens again, check your wallet (on desktop, its extension).', '如果再次发生，请检查你的钱包（桌面端：钱包扩展）。']
+            const wrong = own.filter(k => {
+                const mine = launchFailureKey(k), s = sentences(mine), ordinary = sentences(k)
+                if (mine !== `launchT${k.slice(1)}` || s.length !== 2 || ordinary.length !== 2) return true
+                return [0, 1].some(i => {
+                    const body = k === 'txWalletTampered' ? (s[i].endsWith(AFTER[i]) ? s[i].slice(0, -AFTER[i].length) : '') : s[i]
+                    // the form's sentence: the ordinary one's first sentence(s), then the two sentences every one of them ends in — and no advice to reload
+                    return !body.endsWith(TAIL[i]) || /Reload and try again|reload and try again|刷新后重试/.test(s[i]) || !/Reload|reload|刷新后重试/.test(ordinary[i])
+                })
+            })
+            t('the six failures of the launch\'s transaction whose ordinary sentence says "Reload" have the form\'s own, in both languages: each ends "Do not reload this page: press Launch again here. …"',
+                wrong.length === 0, wrong.join(', '))
+            t('every other failure keeps its own key — "sent but not confirmed" says to look it up, and names no reload',
+                ['txUnknown', 'walletRejected', 'txInsufficientFunds', 'txNoEndpoint', 'txSendRefused', 'txTooLarge', 'txBuildFailed', 'constructor', '__proto__', 'toString', ''].every(k => launchFailureKey(k) === k)
+                && sentences('txUnknown').length === 2 && !/[Rr]eload|刷新/.test(sentences('txUnknown').join(' ')))
+            const guard = sentences('launchTxWalletGuardFailed'), pending = sentences('launchEarlierPending'), unchecked = sentences('launchEarlierUnchecked'), silent = sentences('launchWalletSilent')
+            t('the wallet\'s own guard on a launch: "no token was created", not "nothing was traded" — in both languages', guard.length === 2 && /no token was created/.test(guard[0]) && !/traded/.test(guard[0]) && /没有创建代币/.test(guard[1]) && !/成交/.test(guard[1]))
+            t('the held click and the silent wallet have their sentences in both languages',
+                pending[0] === 'Your earlier attempt may still go through, so nothing was sent now. Wait a moment, then press Launch again.' && pending[1] === '你之前的那次尝试仍有可能成功，所以这次没有发送任何交易。请稍等片刻，然后再次点击“发行”。'
+                && silent.length === 2 && /Confirm or decline there\./.test(silent[0]) && /fill in the form again — the files are then uploaded again\.$/.test(silent[0]) && /请在钱包中确认或拒绝。/.test(silent[1]) && /文件将再次上传。$/.test(silent[1]))
+            t('…and so has the click held because fewer than two endpoints answer: it says that this cannot be checked now, that nothing was sent, and both ways on — never "wait a moment"',
+                unchecked.length === 2 && unchecked[0] === 'Your earlier attempt may still go through, and right now this cannot be checked: fewer than two RPC endpoints answer. Nothing was sent now. Press Launch again in a few minutes. If that does not help, check your wallet’s history; if no token was created, reload this page and fill in the form again — the files are then uploaded again.'
+                && unchecked[1] === '你之前的那次尝试仍有可能成功，而现在无法核实：应答的 RPC 节点不足两个。这次没有发送任何交易。请过几分钟再点击“发行”。如果仍然不行，请查看钱包的交易记录；如果没有创建代币，请刷新本页面并重新填写表单——文件将再次上传。'
+                && !/Wait a moment|稍等片刻/.test(unchecked.join(' ')) && heldKey({ witnessed: true }) === 'launchEarlierPending' && heldKey({ witnessed: false }) === 'launchEarlierUnchecked')
+        }
+
+        // what the form's own reads ask the endpoints (`launchReads`, lib/dbc.ts)
+        {
+            const FIRST = 'build.example', SECOND = 'solana-rpc.publicnode.com'
+            const health = ['build', 'publicnode', 'pocket'].map(id => { const h = rpc.healthOf(id); const was = { state: h.state, restUntil: h.restUntil }; h.state = 'ok'; h.restUntil = 0; return { h, was } })
+            const seen: { host: string; method: string; params: unknown[] }[] = []
+            const account = (owner: string, lamports = 1_461_600, space = 82) => ({ data: [Buffer.alloc(space).toString('base64'), 'base64'], executable: false, lamports, owner, rentEpoch: 0, space })
+            /** A node: its height and its slot as the epoch info names them, its word on the blockhash — said at `saidAt`, another slot where a second node of the endpoint answers. */
+            const node = (host: string, height: number | null, valid: boolean, slot: number, saidAt = slot) => rpcScript.set(host, r => {
+                seen.push({ host, method: r.method, params: r.params })
+                if (r.method === 'getEpochInfo') return height === null ? { absoluteSlot: slot, epoch: 1, slotIndex: 1, slotsInEpoch: 432_000 } : { absoluteSlot: slot, blockHeight: height, epoch: 1, slotIndex: 1, slotsInEpoch: 432_000 }
+                if (r.method === 'getBlockHeight') return slot   // what one built-in endpoint answers at "confirmed": the slot — never asked
+                if (r.method === 'isBlockhashValid') return { context: { slot: saidAt }, value: valid }
+                if (r.method === 'getMultipleAccounts') return { context: { slot: 77_000 }, value: [account(burn.TOKEN_PROGRAM.toBase58()), account(burn.TOKEN_2022_PROGRAM.toBase58()), account('11111111111111111111111111111111', 5_000, 0), null] }
+                return null
+            })
+            try {
+                node(FIRST, 1_001, false, 60_001); node(SECOND, 1_002, false, 60_002)
+                const reads = dbc.launchReads()
+                const said = await Promise.all(reads.witnesses.map(w => w(HASH)))
+                const order = (host: string) => seen.filter(s => s.host === host).map(s => s.method).join(',')
+                t('the two witnesses are the two endpoints an expiry is asked of, each asked at its own address: its height first — the epoch info\'s, never `getBlockHeight` — then the blockhash, both as of "confirmed"',
+                    reads.witnesses.length === 2 && order(FIRST) === 'getEpochInfo,isBlockhashValid' && order(SECOND) === 'getEpochInfo,isBlockhashValid'
+                    && JSON.stringify(said) === JSON.stringify([{ height: 1_001, valid: false, slot: 60_001 }, { height: 1_002, valid: false, slot: 60_002 }])
+                    && seen.every(s => JSON.stringify(s.params).includes('"confirmed"')) && seen.filter(s => s.method === 'isBlockhashValid').every(s => s.params[0] === HASH), `${order(FIRST)} | ${order(SECOND)}`)
+                node(SECOND, 1_002, false, 60_050, 60_010)
+                const heightLater = await dbc.launchReads().witnesses[1](HASH)
+                node(SECOND, 1_002, false, 60_010, 60_050)
+                const wordLater = await dbc.launchReads().witnesses[1](HASH)
+                t('a witness\'s slot is the LATER of its two answers\' — the one its height was said at and the one its word on the blockhash was said at: the look that follows is read no earlier than the slot at which the witness was past the last block',
+                    heightLater.slot === 60_050 && wordLater.slot === 60_050 && heightLater.height === 1_002 && heightLater.valid === false, `${heightLater.slot} / ${wordLater.slot}`)
+                node(SECOND, null, false, 60_003)
+                const bare = await dbc.launchReads().witnesses[1](HASH)
+                t('a witness whose answer names no height has named none: it is past no block', Number.isNaN(bare.height) && bare.valid === false && bare.slot === 60_003, JSON.stringify(bare))
+                seen.length = 0
+                const four = [kp(), kp(), kp(), kp()]
+                const found = await reads.exist(four, 60_002)
+                const req = seen.find(s => s.method === 'getMultipleAccounts')
+                const opts = (req?.params[1] ?? {}) as { commitment?: string; minContextSlot?: number }
+                t('the look is ONE request for all the mints, as of "confirmed" and at the witnesses\' slot or later; a token is an account a token program owns — an address that only holds lamports is none, and no account is none',
+                    JSON.stringify(found) === '[true,true,false,false]' && seen.length === 1 && JSON.stringify(req?.params[0]) === JSON.stringify(four.map(k => k.toBase58())) && opts.commitment === 'confirmed' && opts.minContextSlot === 60_002, JSON.stringify(found))
+                seen.length = 0
+                await reads.exist(four)
+                t('…and a look with no witness before it names no slot', seen.length === 1 && !('minContextSlot' in ((seen[0].params[1] ?? {}) as object)) && JSON.stringify(seen[0].params[1]).includes('"confirmed"'), JSON.stringify(seen[0]?.params[1]))
+            } finally {
+                rpcScript.delete(FIRST); rpcScript.delete(SECOND)
+                for (const { h, was } of health) { h.state = was.state; h.restUntil = was.restUntil }
+            }
+        }
+    }
+
     const form = code('components/LaunchForm.tsx')
-    t('the form keeps one memory for its life and asks it for the three files and for the mint key (no key is made per click)',
-        /useRef\(new LaunchMemo\(\)\)/.test(form) && (form.match(/memo\.current\.file\(/g) ?? []).length === 3 && /memo\.current\.mintFor\(/.test(form) && !/Keypair\.generate\(\)/.test(form))
-    t('the wallet\'s balance is looked at before any upload on the form\'s first click only — a later click may follow a launch that landed and took the SOL, and has to find the token',
-        /if \(!memo\.current\.reachedTransaction\(\)\) \{\s+const balance = await \(connection as Connection\)\.getBalance\(publicKey\)\.catch\(\(\) => null\)\s+if \(balance !== null && balance < LAUNCH_NEEDS_AT_LEAST_LAMPORTS\) \{ fail\('txInsufficientFunds'\); return \}\s+\}/.test(form)
+    t('the form keeps ONE memory for its life — another wallet is told to it, and no second memory is ever made — and asks it for the three files and for the mint key (no key is made per click)',
+        /useRef\(new LaunchMemo\(\)\)/.test(form) && (form.match(/new LaunchMemo\(/g) ?? []).length === 1 && /const who = publicKey\.toBase58\(\)\s+(?:\/\/[^\n]*\s+)?memo\.current\.forWallet\(who\)/.test(form)
+        && (form.match(/memo\.current\.file\(/g) ?? []).length === 3 && /memo\.current\.mintFor\(/.test(form) && !/Keypair\.generate\(\)/.test(form))
+    t('the wallet\'s balance is looked at before any upload, on the first click with that wallet only: a later click may follow a launch that landed and took the SOL',
+        /if \(!memo\.current\.reachedTransaction\(\)\) \{\s+const balance = await \(connection as Connection\)\.getBalance\(publicKey\)\.catch\(\(\) => null\)\s+if \(balance !== null && balance < LAUNCH_NEEDS_AT_LEAST_LAMPORTS\) \{ fail\('txInsufficientFunds'\); return \}\s+\}\s+const payer: Payer \| null/.test(form)
         && form.indexOf('memo.current.reachedTransaction()') < form.indexOf('new Uploader('))
-    t('a click whose mint was used before looks first whether that token exists already — an earlier attempt that landed is shown, and the click ends before a transaction is built',
-        /if \(triedBefore && await poolByMint\(baseMint\.publicKey\)\.catch\(\(\) => null\)\) \{\s+setSt\(\{\s+k: 'done', mint: baseMint\.publicKey\.toBase58\(\), sig: memo\.current\.signatureOf\(launchId\) \?\? '',\s+[^}]*earlier: true,\s+\}\)\s+return\s+\}\s+const built = await launchIxs\(/.test(form)
+    const constants = await import('../lib/constants.ts')
+    t('what a launch takes is the figure the form names — the creation fee and the rent, 0.075 SOL: a wallet that holds less is told so before it uploads',
+        /const LAUNCH_NEEDS_AT_LEAST_LAMPORTS = Math\.round\(\(POOL_CREATION_FEE_SOL \+ LAUNCH_RENT_SOL_APPROX\) \* 1e9\)/.test(form)
+        && Math.round((constants.POOL_CREATION_FEE_SOL + constants.LAUNCH_RENT_SOL_APPROX) * 1e9) === 75_000_000 && Number(dbc.launchTotalSol()) * 1e9 === 75_000_000, `${dbc.launchTotalSol()} SOL`)
+    t('no click uploads or builds before the form\'s earlier launches have been asked about — once, with the click\'s own launch where it is known already: one that landed is shown, another key\'s transaction on its way holds the click with the sentence of its case, a failed look ends it — each before the balance is read, before the uploader is made and before `launchIxs`',
+        /const known = knownLaunch\(memo\.current, who, quoteKey, \{\s+image, banner: banner\?\.ok \? banner : null,\s+document: \(imageUrl, bannerUrl\) => \{ const f = fields\(imageUrl, bannerUrl\); const doc = f \? buildMetaJson\(f\) : null; return f && doc\?\.ok \? \{ name: f\.name, symbol: f\.symbol, json: doc\.json \} : null \},\s+\}\)\s+let earlier: Earlier\s+try \{ earlier = await earlierLaunches\(memo\.current, known, reads\) \} catch \{ fail\('txBuildFailed'\); return \}\s+if \(earlier\.state === 'landed'\) \{ showLanded\(earlier\.key\); return \}\s+if \(earlier\.state === 'pending'\) \{ fail\(heldKey\(earlier\), undefined, earlier\.key\.signature\); return \}/.test(form)
+        && form.indexOf('earlierLaunches(memo.current, known, reads)') < form.indexOf('getBalance(publicKey)') && form.indexOf('getBalance(publicKey)') < form.indexOf('new Uploader(') && form.indexOf('new Uploader(') < form.indexOf('launchIxs({')
+        && /const reads = launchReads\(\)/.test(form) && (form.match(/earlierLaunches\(/g) ?? []).length === 1 && (form.match(/launchIxs\(/g) ?? []).length === 1 && (form.match(/tx\.run\(/g) ?? []).length === 1)
+    t('the key a click signs with is the key of its launch — the id made of the creator, the name, the symbol, the document\'s address and the quote, the same id the form\'s memory was asked about',
+        /const launchId = launchIdOf\(\{ creator: who, name: f\.name, symbol: f\.symbol, document: m\.url, quote: quoteKey \}\)\s+const baseMint = memo\.current\.mintFor\(launchId, \{ uri: m\.url, instantUrl: m\.instantUrl \}\)\s+setSt\(\{ k: 'busy', step: 'stepBuildTx' \}\)\s+const built = await launchIxs\(/.test(form)
+        && /memo\.current\.file\('meta', doc\.json, 'application\/json', /.test(form) && /memo\.kept<\{ url: string \}>\('meta', doc\.json, 'application\/json'\)/.test(code('lib/launchMemo.ts')))
+    t('a launch found to have landed is shown with ITS mint and document and with the transaction it was created by where that can be told — a card without one draws no transaction link — and the form says the earlier attempt went through',
+        /const showLanded = \(key: Attempted\) => setSt\(\{\s+k: 'done', mint: key\.mint\.toBase58\(\), sig: key\.landedBy \?\? '', uri: key\.shows\.uri, instantUrl: key\.shows\.instantUrl,\s+paidLamports: paidSoFar\(\), stripped: \[\], earlier: true,\s+\}\)/.test(form)
+        && /\{st\.sig && \(\s+<a href=\{explorerUrl\('tx', st\.sig\)\} target="_blank" rel="noreferrer">\s+<button className="ghost">\{t\('viewTx'\)\}<\/button>\s+<\/a>\s+\)\}/.test(form) && !/key\.signature \?\? ''/.test(form)
         && /\{st\.earlier && <div className="notice">\{t\('launchAlreadyLanded'\)\}<\/div>\}/.test(form) && inBothLanguages('launchAlreadyLanded'))
+    t('a run that failed leaves its signature and — when its transaction may still land — that transaction in the form\'s memory, and is shown in the form\'s own sentence',
+        /const d = tx\.lastError\.current\s+memo\.current\.sent\(launchId, d\?\.signature \?\? null, tx\.mayLand\.current\)\s+fail\(d \? launchFailureKey\(d\.key\) : 'failed', d\?\.params, d\?\.signature \?\? null, d\?\.detail\)/.test(form)
+        && /if \(mayStillLand\(e, asked\)\) mayLand\.current = handed \?\? \{ blockhash: '', lastValidBlockHeight: Number\.POSITIVE_INFINITY \}/.test(code('lib/useTx.ts'))
+        && /if \(s\.state === 'built'\) \{ stripped = s\.built\.stripped; handed = \{ blockhash: s\.built\.blockhash, lastValidBlockHeight: s\.built\.lastValidBlockHeight \}; return \}\s+if \(s\.state === 'signing'\) \{ asked = true; setStatus\(\{ state: 'signing', stripped \}\) \}/.test(code('lib/useTx.ts'))
+        && (code('lib/useTx.ts').match(/mayLand\.current = null/g) ?? []).length === 2)
+    t('one launch at a time: a second click finds the first under way and ends there, the guard is let go when the click ends however it ends, and Back and Launch are disabled while the form is busy — and a click that follows an earlier attempt says what it does first, "Checking your earlier attempt" (in Chinese the same), where a first click says "Image to Arweave"',
+        /if \(launching\.current\) return[^\n]*\n\s+launching\.current = true\s+setSt\(\{ k: 'busy', step: memo\.current\.attempted\(\)\.length > 0 \? 'stepEarlier' : 'stepImage' \}\)/.test(form)
+        && /\} finally \{\s+launching\.current = false\s+\}/.test(form) && (form.match(/launching\.current = /g) ?? []).length === 2
+        && /<button className="ghost" onClick=\{\(\) => setStep\('form'\)\} disabled=\{st\.k === 'busy'\}>\{t\('btnBack'\)\}<\/button>\s+<button onClick=\{launch\} disabled=\{!ready\}>/.test(form)
+        && /const ready = Boolean\(publicKey\) && configured && fieldsOk && previewDoc\?\.ok === true\s+&& !imageBusy && !bannerBusy && st\.k !== 'busy' && !tx\.busy\n/.test(form)
+        && inBothLanguages('stepEarlier') && /^\s+stepEarlier: 'Checking your earlier attempt',$/m.test(text('lib/i18n.tsx')) && /^\s+stepEarlier: '正在核实你之前的那次尝试',$/m.test(text('lib/i18n.tsx')))
+    t('a failure before anything was signed is said as one — "could not be prepared", never "sent but not confirmed" — the card of a launch that went through carries the signature of its own run, and a new preview clears the failure of the click before',
+        /const d = describeBuildError\(e\)\s+fail\(d\.key, d\.params, d\.signature\)/.test(form) && (form.match(/describeBuildError\(e\)/g) ?? []).length === 1
+        && /k: 'done', mint: baseMint\.publicKey\.toBase58\(\), sig: r\.signature,/.test(form)
+        && /onClick=\{\(\) => \{ setSt\(\{ k: 'idle' \}\); setStep\('preview'\) \}\}/.test(form))
+    t('the confirmation asks its witnesses about the blockhash as of "confirmed", the commitment of every verdict it reads',
+        /c\.isBlockhashValid\(opts\.blockhash, \{ commitment: 'confirmed' \}\)\.then\(r => !r\.value\)/.test(code('lib/tx.ts')) && (code('lib/tx.ts').match(/isBlockhashValid\(/g) ?? []).length === 1)
+    t('the launch form\'s line for a wallet that stays silent is its own: it names the reload as the last way, and what a reload costs',
+        /\{st\.k === 'busy' && walletSilent && <p className="hint" role="status" data-testid="tx-wallet-silent">\{t\('launchWalletSilent'\)\}<\/p>\}/.test(form) && !/t\('txWalletSilent'\)/.test(form))
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -626,7 +1091,7 @@ console.log(`\n9. A PRICE AND A SIMULATION ARE ONE ENDPOINT'S WORD; THE RESULT S
     t('the first endpoint\'s simulation says the recording fails, the second would have seen nothing wrong: the recording is left out and the trade is built',
         !!built && built.stripped.map(s => s.index).join(',') === '1' && built.instructions.length === 1, built ? `stripped ${built.stripped.map(s => s.kind).join(',')}` : `refused: ${String((err as Error)?.message).slice(0, 70)}`)
     const elsewhere = rpcCalls.filter(c => c.host !== FIRST)
-    t('…and no other endpoint was asked anything for it', elsewhere.length === 0 && rpcCalls.filter(c => c.method === 'simulateTransaction').length === 2, `${rpcCalls.length} request(s), ${elsewhere.length} of them to another endpoint`)
+    t('…and no other endpoint was asked anything for it', elsewhere.length === 0 && rpcCalls.filter(c => c.method === 'simulateTransaction').length === 3, `${rpcCalls.length} request(s), ${elsewhere.length} of them to another endpoint`)
     for (const host of [FIRST, SECOND, THIRD]) rpcScript.delete(host)
 
     // (b) the price: the second endpoint's connection is watched while the curve, the graduated pool and a config are read
@@ -901,8 +1366,8 @@ console.log(`\n17. FOUR SENTENCES ABOUT MONEY SAY WHAT IS TRUE\n${line()}`)
             say(29.41, new BN(3)) === false && say(1.18, new BN(999)) === false && say(1.18, new BN(1_000)) === true && say(0.99, new BN(5_000_000)) === false && say(12, new BN(5_000_000)) === true
             && /impactWorthSaying\(\(quote as DammQuote\)\.priceImpactPct, quote\.minimumAmountOut\)/.test(code('components/BuySell.tsx')))
     }
-    t('the launch form: "Launching costs about 0.075 SOL. 0.045 SOL of it go to the NIPPIN burn." — the figures from the constants',
-        said('launchFee', 0) === 'Launching costs about {total} SOL. {burn} SOL of it go to the NIPPIN burn.' && /\{total\}/.test(said('launchFee', 1)) && /\{burn\}/.test(said('launchFee', 1))
+    t('the launch form: "Launching costs about 0.075 SOL. 0.045 SOL of it goes to the NIPPIN burn." — the figures from the constants',
+        said('launchFee', 0) === 'Launching costs about {total} SOL. {burn} SOL of it goes to the NIPPIN burn.' && /\{total\}/.test(said('launchFee', 1)) && /\{burn\}/.test(said('launchFee', 1))
         && dbc.launchTotalSol() === '0.075' && dbc.launchBurnSol() === '0.045' && /t\('launchFee', \{ total: launchTotalSol\(\), burn: launchBurnSol\(\) \}\)/.test(code('components/LaunchForm.tsx')),
         `${said('launchFee', 0)} · ${dbc.launchTotalSol()} / ${dbc.launchBurnSol()}`)
     t('…and the fine print names the rent as a figure', /\{rent\}/.test(said('feesLaunch1', 0)))
@@ -999,13 +1464,61 @@ console.log(`\n19. THE SMALL SENTENCES: WHERE NOTHING WAS SENT, WHAT WAS LEFT OU
         const detail = code('components/TokenDetail.tsx'), box = code('components/BuySell.tsx')
         t('…the trade list and the trade box write "< 0.0001" and "< $0.01" there', /const least = \(v: number, max = 6, min = 0, lead = ''\) => belowShown\(v, max\) \? `< \$\{lead\}\$\{num\(10 \*\* -max, max, min\)\}` : `\$\{lead\}\$\{num\(v, max, min\)\}`/.test(detail)
             && /least\(r\.quote, 4\)/.test(detail) && /least\(d, 2, 2, '\$'\)/.test(detail) && /least\(r\.token, 0\)/.test(detail) && /belowShown/.test(box) && /least\(quote\.amountOut\)/.test(box))
+        {
+            // a guaranteed minimum is cut to the digits shown, never rounded up (`floorShown`) — held against whole-number arithmetic
+            const floor = (await import('../lib/prices.ts')).floorShown
+            const { lessJitoTip } = await import('../lib/handover.ts')
+            const grids = [
+                { name: 'SOL at six digits', decimals: 9, digits: 6, most: 100_000n * 10n ** 9n },
+                { name: 'USDC at six', decimals: 6, digits: 6, most: 10n ** 9n * 10n ** 6n },
+                { name: 'a token at six', decimals: 6, digits: 6, most: 10n ** 9n * 10n ** 6n },
+                { name: 'NIPPIN at two', decimals: 6, digits: 2, most: 10n ** 9n * 10n ** 6n },
+            ]
+            let seed = 0x2545F491
+            const rnd = () => { seed ^= seed << 13; seed >>>= 0; seed ^= seed >>> 17; seed ^= seed << 5; seed >>>= 0; return seed / 2 ** 32 }
+            const wrong: string[] = []
+            let cases = 0, cut = 0
+            for (const g of grids) {
+                const step = 10n ** BigInt(g.decimals - g.digits)
+                const want = (raw: bigint) => Number(raw / step) / 10 ** g.digits
+                const edges = [0n, 1n, step - 1n, step, step + 1n, 2n * step - 1n, 1_005_000_000n, 1_004_999_999n, 290_000_000n, 123_456_999n, 999_999_999_999n, g.most - 1n, g.most]
+                const raws = [...edges, ...Array.from({ length: 20_000 }, () => BigInt(Math.floor(rnd() * 2 ** 26)) * BigInt(Math.floor(rnd() * 2 ** 26)) % (g.most + 1n)), ...Array.from({ length: 5_000 }, () => BigInt(Math.floor(rnd() * 2_000_000_000)))]
+                for (const raw of raws) {
+                    cases++
+                    const v = Number(raw.toString()) / 10 ** g.decimals        // as the boxes make the figure
+                    const got = floor(v, g.digits)
+                    if (got !== want(raw)) wrong.push(`${g.name}: ${raw} → ${got}, want ${want(raw)}`)
+                    if (raw % step !== 0n) cut++
+                    if (g.decimals === 9 && raw >= 100_000n) {                 // …and less Jito's tip, as a sell through Jito shows it
+                        cases++
+                        const tipped = floor(lessJitoTip(v, { unit: 'SOL', jito: true }), g.digits)
+                        if (tipped !== want(raw - 100_000n)) wrong.push(`${g.name} less the tip: ${raw} → ${tipped}, want ${want(raw - 100_000n)}`)
+                    }
+                }
+            }
+            t(`"At least …" is cut to the digits shown and never rounded up: ${cases} amounts — lamports, USDC, token and NIPPIN units up to the largest a box takes, with and without Jito's tip — each equal to whole-number arithmetic`,
+                wrong.length === 0 && cut > 20_000 && floor(0.1234569, 6) === 0.123456 && floor(1.005, 3) === 1.005 && floor(123.459999, 2) === 123.45 && floor(0.0000009, 6) === 0, wrong.slice(0, 2).join('; '))
+            const swapBox = code('components/NippinSwap.tsx')
+            t('…the trade box draws both its minimums through it — a buy\'s tokens, a sell\'s proceeds — and writes "< 0.000001" for one that is something and less than the last digit; the NIPPIN swap\'s minimum likewise',
+                /const atLeast = \(v: number, max = 6\) => v > 0 && v < 10 \*\* -max \? `< \$\{num\(10 \*\* -max, max\)\}` : num\(floorShown\(v, max\), max\)/.test(box)
+                && /t\('minKeep', \{ min: atLeast\(lessJitoTip\(quote\.minNetOut \?\? 0, \{ unit: q\.key, jito \}\)\), unit: unitOut, slippage: slippageBps \/ 100 \}\)/.test(box)
+                && /t\('minGuaranteed', \{ min: atLeast\(Number\(quote\.minimumAmountOut\.toString\(\)\) \/ 10 \*\* TOKEN_DECIMALS\), unit: unitOut, slippage: slippageBps \/ 100 \}\)/.test(box)
+                && !/min: least\(/.test(box) && /min: outAtLeast\(quote\.minOut\)/.test(swapBox) && !/min: out\(/.test(swapBox))
+            const note = [...text('lib/i18n.tsx').matchAll(/^\s+sellLessFees: '((?:[^'\\]|\\.)*)',/gm)].map(m => m[1])
+            t('a sell says of what it keeps what a buy says of what it takes — "Less the network’s own fee and rent." under its minimum, in both languages; no figure, no fee line',
+                note.length === 2 && note[0] === 'Less the network’s own fee and rent.' && note[1] === '另需扣除网络自身的费用和租金。'
+                && /\{t\('minKeep', [^\n]+\n(?:\s*\{\/\*[^\n]*\*\/\}\n)?\s*<div className="hint" data-testid="sell-less-fees">\{t\('sellLessFees'\)\}<\/div>/.test(text('components/BuySell.tsx'))
+                && (box.match(/sellLessFees/g) ?? []).length === 1 && !/sellLessFees/.test(swapBox))
+        }
     }
     const rpcField = code('components/RpcSettings.tsx'), launch = code('components/LaunchForm.tsx')
     t('the RPC field keeps the KEY of its refusal and translates it when drawn', /const \[err, setErr\] = useState<string \| null>\(null\)/.test(rpcField) && /\{err && <div className="hint err">\{t\(err\)\}<\/div>\}/.test(rpcField) && !/setErr\(t\(/.test(rpcField) && !/setErr\(sentence\(/.test(rpcField))
     t('the launch form keeps key and figures of its error, the key of its step and the kinds of what was left out', (launch.match(/\{failureText\(t, st\)\}/g) ?? []).length === 2 && !/\{t\(st\.key, st\.params\)\}/.test(launch) && !/k: 'error', msg: t\(/.test(launch) && !/step: t\('/.test(launch) && !/step: stepOf\(t\(/.test(launch)
         && /stripped: r\.built\.stripped\.map\(s => s\.kind\)/.test(launch) && /st\.stripped\.map\(k => t\(`optional_\$\{k\}`\)\)\.join\(t\('listSep'\)\)/.test(launch))
-    t('three Chinese sentences say what the English ones say: the discount rises steadily (not in steps), the rebate is 返还 as everywhere, "paid out" is 发放',
-        /逐渐上升/.test(said('feesBurn1', 1)) && !/阶梯上升/.test(said('feesBurn1', 1)) && /返还/.test(said('optional_reward', 1)) && !/返利/.test(text('lib/i18n.tsx')) && /也没有发放/.test(said('burnPriceMoved', 1)) && !/也没有付款/.test(said('burnPriceMoved', 1)))
+    t('six Chinese sentences say what the English ones say: the discount rises steadily (not in steps), the rebate is 返还 as everywhere, "paid out" is 发放, and the three claims that can be left out are collected INTO the burn vault (领取到销毁金库), as in English, and not from it',
+        /逐渐上升/.test(said('feesBurn1', 1)) && !/阶梯上升/.test(said('feesBurn1', 1)) && /返还/.test(said('optional_reward', 1)) && !/返利/.test(text('lib/i18n.tsx')) && /也没有发放/.test(said('burnPriceMoved', 1)) && !/也没有付款/.test(said('burnPriceMoved', 1))
+        && said('optional_claim', 1) === '将手续费领取到销毁金库' && said('optional_creationClaim', 1) === '将创建费领取到销毁金库' && said('optional_lpClaim', 1) === '将池子手续费领取到销毁金库'
+        && ['optional_claim', 'optional_creationClaim', 'optional_lpClaim'].every(k => / into the burn vault$/.test(said(k, 0))))
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -1031,7 +1544,7 @@ console.log(`\n21. A PHONE, A KEYBOARD, A SCREEN READER\n${line()}`)
     const gate = code('components/Gate.tsx')
     t('the terms in the gate can be reached and scrolled by keyboard, and have a name', /<div className="gate-body" ref=\{boxRef\} tabIndex=\{0\} role="region" aria-label=\{t\('feesTitle'\)\}>/.test(gate) && /\.gate-body:focus-visible \{ outline:/.test(sheet))
     t('…and on an upright phone the window is wider and higher (86% of the width, 46% of the height, at least 300 px)', /\.gate-window \{ width: 86vw;/.test(phone)
-        && /\.gate-window \{ max-height: none; flex: 0 0 auto; min-height: 0; height: max\(46vh, 300px\); height: max\(46dvh, 300px\); \}/.test(sheet))
+        && /\.gate-window \{ max-height: none; flex: 0 0 auto; min-height: 0; height: max\(46vh, 300px\); \}/.test(sheet) && /\.gate-window \{ height: max\(46dvh, 300px\); \}/.test(sheet))
     t('the lobby\'s footer — the only way to the terms, Verify and the RPC field — is 14 px, white, with the ink\'s outline as the lobby\'s labels have it',
         /html\.lobby footer \{[^}]*font-size: 14px;[^}]*color: #fff;/.test(sheet) && /html\.lobby footer > a, html\.lobby footer \.verify-link \{[^}]*color: #fff;[^}]*font-size: 14px;[^}]*-webkit-text-stroke: 3px var\(--border\);[^}]*paint-order: stroke fill;/.test(sheet))
     t('…nothing lies behind the words — no band and no plate — and with the Verify card open on a phone the two are plain text again',
@@ -1042,8 +1555,8 @@ console.log(`\n21. A PHONE, A KEYBOARD, A SCREEN READER\n${line()}`)
     const fields = [form, burnPanel, swapBox, box, rpcField].flatMap(unnamed), named = [form, burnPanel, swapBox, box, rpcField].join('\n').match(/<(input|textarea) aria-label=/g) ?? []
     t(`every field of the build form, the burn boxes, the swap, the trade box and the RPC settings has a name a screen reader can say (${named.length} fields in the source)`, fields.length === 0 && named.length === 16, fields.slice(0, 2).join(' | ').slice(0, 160))
     t('…the two-way switches say which side is chosen: the quote of a launch, Buy/Sell, the swap\'s direction; the "+" has a name',
-        /onClick=\{\(\) => setQuoteKey\(q\.key\)\} aria-pressed=\{quoteKey === q\.key\}/.test(form) && /onClick=\{\(\) => reset\(false\)\} aria-pressed=\{!sell\}/.test(box) && /onClick=\{\(\) => reset\(true\)\} aria-pressed=\{sell\}/.test(box)
-        && /onClick=\{\(\) => reset\(\{ sell: false \}\)\} aria-pressed=\{!sell\}/.test(swapBox) && /onClick=\{\(\) => reset\(\{ sell: true \}\)\} aria-pressed=\{sell\}/.test(swapBox) && /aria-label=\{t\('linkAdd'\)\}/.test(form) && inBothLanguages('linkAdd'))
+        /onClick=\{\(\) => setQuoteKey\(q\.key\)\} aria-pressed=\{quoteKey === q\.key\}/.test(form) && /onClick=\{\(\) => reset\(false\)\} disabled=\{tx\.busy\} aria-pressed=\{!sell\}/.test(box) && /onClick=\{\(\) => reset\(true\)\} disabled=\{tx\.busy\} aria-pressed=\{sell\}/.test(box)
+        && /onClick=\{\(\) => reset\(\{ sell: false \}\)\} disabled=\{tx\.busy\} aria-pressed=\{!sell\}/.test(swapBox) && /onClick=\{\(\) => reset\(\{ sell: true \}\)\} disabled=\{tx\.busy\} aria-pressed=\{sell\}/.test(swapBox) && /aria-label=\{t\('linkAdd'\)\}/.test(form) && inBothLanguages('linkAdd'))
     t('…and the wallet button shows where the keyboard is', /\.wallet-adapter-button:not\(\[disabled\]\):focus-visible \{\s*outline: 3px solid var\(--accent\);/.test(text('app/wallet-adapter.css')))
     // the warning colour on white, by the WCAG formula
     {

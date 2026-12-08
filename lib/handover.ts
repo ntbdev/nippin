@@ -54,6 +54,15 @@ export function lessJitoTip(out: number, p: { unit: string; jito: boolean }): nu
     return p.jito && p.unit === 'SOL' ? Math.max(0, out - JITO_DEFAULT_TIP_LAMPORTS / 1e9) : out
 }
 
+/**
+ * What a swap says leaves the wallet at the most, in raw units, while "Send through Jito" is ticked: where SOL is paid in
+ * the tip leaves the same wallet in the same transaction and is IN the figure; where another currency is paid in the
+ * figure stands.
+ */
+export function plusJitoTip(maxInRaw: BN, p: { unit: string; jito: boolean }): BN {
+    return p.jito && p.unit === 'SOL' ? maxInRaw.addn(JITO_DEFAULT_TIP_LAMPORTS) : maxInRaw
+}
+
 /** A quote as the trade box holds it: the curve's or the pool's, with the venue it was made for. */
 export type TradeQuote = (SwapQuote | DammQuote) & { venue: 'curve' | 'damm' }
 
@@ -64,9 +73,10 @@ export type TradeQuote = (SwapQuote | DammQuote) & { venue: 'curve' | 'damm' }
  */
 export function tradeIxsFor(p: { found: FoundPool; damm: DammPool | null; owner: PublicKey; quote: TradeQuote; rebate?: boolean }) {
     const q = p.quote, amountInRaw = new BN(q.inputs.raw)
-    // `rebate: false` — the box's light is red: the reward would run and pay nothing, and the creation of the trader's
-    // NIPPIN account that rides with it cost a new trader its rent for that. Open, or not known: both ride.
-    const rebate = p.rebate !== false
+    // `rebate: true` only — the box's light is known to be green. Red, the reward would run and pay nothing, and the
+    // creation of the trader's NIPPIN account that rides with it would cost a new trader its rent for that; not read
+    // yet, it may be red. Neither rides.
+    const rebate = p.rebate === true
     if (q.venue === 'damm') {
         if (!p.damm) throw new Error('a pool quote without its pool')
         return dammSwapIxs({ found: p.found, damm: p.damm, owner: p.owner, amountInRaw, sell: q.inputs.sell, minimumAmountOut: q.minimumAmountOut, referral: q.referral, rebate })

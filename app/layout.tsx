@@ -4,6 +4,7 @@ import Providers from '@/components/Providers'
 import Shell from '@/components/Shell'
 import './globals.css'
 import { LOST_PATH_SCRIPT } from '@/lib/lostPath'
+import { TOO_OLD_ID, TOO_OLD_EN, TOO_OLD_ZH, CAN_READ_SCRIPT, TOO_OLD_SCRIPT } from '@/lib/tooOld'
 
 /**
  * The two self-hosted faces (OFL; files and licences in `public/fonts/`).
@@ -50,6 +51,8 @@ export const metadata: Metadata = {
  * app has no server to send a header):
  *   - `script-src 'self' 'unsafe-inline'`: Next's bootstrap scripts are
  *     inline and an export has no nonce; no other host may run script.
+ *     The app's own inline scripts are three: the guard of a lost path in
+ *     the head, and the two that show the line for a browser too old.
  *   - `connect-src https: wss:` plus localhost in both schemes: any RPC
  *     the reader pastes, the Arweave gateways, Jito, the upload service
  *     (https). The WebSocket schemes are the wallets': the Mobile Wallet
@@ -95,6 +98,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 <script dangerouslySetInnerHTML={{ __html: LOST_PATH_SCRIPT }} />
             </head>
             <body>
+                {/* a browser too old for the app's scripts would show an empty page: one line, hidden, and the two inline
+                    scripts that show it there and nowhere else (lib/tooOld.ts) */}
+                <p id={TOO_OLD_ID} className="too-old" hidden><span lang="en">{TOO_OLD_EN}</span><br /><span lang="zh">{TOO_OLD_ZH}</span></p>
+                <script dangerouslySetInnerHTML={{ __html: CAN_READ_SCRIPT }} />
+                <script dangerouslySetInnerHTML={{ __html: TOO_OLD_SCRIPT }} />
                 <Providers>
                     <Shell>{children}</Shell>
                 </Providers>

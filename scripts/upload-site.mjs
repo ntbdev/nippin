@@ -319,9 +319,9 @@ console.log(`  patched ${patched} chunk(s): the mobile wallet modal's Google Fon
 
 // --- 5. the files, the checksums, the manifest plan ---------------------------------------------
 const files = walk(outDir).map(p => relative(outDir, p).split(sep).join('/')).filter(f => f !== SUMS && f !== 'manifest.json').sort()
-// the hash sits in the footer's script chunk (the panel renders it on demand), Google Fonts nowhere
-const texts = files.filter(f => /\.(js|css|html)$/.test(f)).map(f => readFileSync(join(outDir, f), 'utf8'))
-{ const stop = contentStop(texts, src.hash); if (stop) fail(stop) }
+// the hash sits in the footer's script chunk (the panel renders it on demand), Google Fonts nowhere; a height in dvh is
+// looked for in the style sheets alone — which files are read, and which of them for what, is `contentStop`'s
+{ const stop = contentStop({ files, read: (f) => readFileSync(join(outDir, f), 'utf8'), hash: src.hash }); if (stop) fail(stop) }
 let total = 0
 const sums = files.map(f => { const b = readFileSync(join(outDir, f)); total += b.length; return `${createHash('sha256').update(b).digest('hex')}  ${f}` })
 writeFileSync(join(outDir, SUMS), sums.join('\n') + '\n')

@@ -21,7 +21,8 @@ shows, and not the star box's own lines.
   `solana-test-validator`; the SBF toolchain of the mainnet guide, part
   1, includes them) and the SBF toolchain itself (`cargo-build-sbf`) for
   the build.
-- Node ≥ 22.6 with the project's packages (`npm ci --ignore-scripts`).
+- Node ≥ 22.6 with the project's packages
+  (`npx -y npm@10.9.9 ci --ignore-scripts`).
 - A network path to a mainnet RPC endpoint once, for the snapshot.
 - Purely local after that: step 7 sets `NEXT_PUBLIC_CLUSTER=localnet`,
   and the app's endpoint list is the validator alone (`lib/rpc.ts`).

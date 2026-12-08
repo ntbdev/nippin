@@ -12,7 +12,7 @@
 import { readFileSync } from 'fs'
 process.env.NEXT_PUBLIC_BURN_PROGRAM ??= '8SmhR5MDWx6UCURDSDwHtrFUfUdB5BpfDpLyQf29QW6z'
 process.env.NEXT_PUBLIC_REGISTRY_PROGRAM ??= 'AcKdXKJohUHzgmtBFzRLErRztxE2YarpUVroFkXrhsrg'
-const { describeTxError, describeBuildError, walletErrorKey } = await import('../lib/useTx.ts')
+const { describeTxError, describeBuildError, walletErrorKey, walletNotice } = await import('../lib/useTx.ts')
 const { TxError } = await import('../lib/tx.ts')
 const { BURN_ERROR_CODES, PUMP_AMM_PROGRAM, DBC_PROGRAM, DAMM_V2_PROGRAM } = await import('../lib/burn.ts')
 const { REGISTRY_ERROR_CODES, REGISTRY_PROGRAM } = await import('../lib/registry.ts')
@@ -111,6 +111,12 @@ console.log('\n6. THE WALLET NOTICE AT THE TOP OF THE PAGE')
     t('the other names keep their texts', walletErrorKey({ name: 'WalletNotReadyError' }).key === 'walletNotReady' && walletErrorKey({ name: 'WalletConnectionError' }).key === 'walletConnection'
         && walletErrorKey({ name: 'WalletDisconnectedError' }).key === 'walletDisconnected' && walletErrorKey({ name: 'WalletTimeoutError' }).key === 'walletTimeout' && walletErrorKey({ name: 'WalletNotSelectedError' }).key === 'walletNotSelected')
     t('anything else shows its message, and nothing at all the generic text', walletErrorKey(new Error('boom')).key === 'walletErrorPrefix' && walletErrorKey({}).key === 'walletErrorUnknown' && walletErrorKey(null).key === 'walletErrorUnknown')
+    t('the notice at the top of the page says nothing of a transaction the wallet did not sign or send — the panel that asked says so in its own sentence — and keeps every other word: a decline under the same wrapper, a wallet that is not there, a connection that failed, a wallet that disconnected, one that did not answer in time, one that was not selected, an error with a message of its own, an error with none',
+        walletNotice(wrapped(new Error('the device is locked'))) === null && walletNotice({ name: 'WalletSendTransactionError', message: 'boom' }) === null
+        && walletNotice(wrapped(Object.assign(new Error('x'), { code: 4001 })))?.key === 'walletRejected' && walletNotice({ name: 'WalletNotReadyError' })?.key === 'walletNotReady'
+        && walletNotice({ name: 'WalletConnectionError' })?.key === 'walletConnection' && walletNotice({ name: 'WalletDisconnectedError' })?.key === 'walletDisconnected'
+        && walletNotice({ name: 'WalletTimeoutError' })?.key === 'walletTimeout' && walletNotice({ name: 'WalletNotSelectedError' })?.key === 'walletNotSelected'
+        && walletNotice(new Error('boom'))?.key === 'walletErrorPrefix' && walletNotice(null)?.key === 'walletErrorUnknown')
     for (const k of ['walletRejected', 'txWalletFailed', 'walletNotReady', 'walletConnection', 'walletDisconnected', 'walletTimeout', 'walletNotSelected', 'walletErrorPrefix', 'walletErrorUnknown']) if (!known(k)) t(`"${k}" has a text in both languages`, false)
 }
 

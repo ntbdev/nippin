@@ -14,8 +14,9 @@ import { parseAmount, MAX_SOL, MAX_TOKEN } from '@/lib/amount'
 import { DEFAULT_SLIPPAGE_BPS, TRADE_SLIPPAGE_OPTIONS_BPS } from '@/lib/constants'
 import { useTx } from '@/lib/useTx'
 import { useT, useNum } from '@/lib/i18n'
-import { QUOTE_MAX_AGE_MS, quoteFresh, builtWhileFresh } from '@/lib/quoteAge'
-import { swapQuoteIsFor, lessJitoTip } from '@/lib/handover'
+import { quoteClock, quoteFresh, builtWhileFresh } from '@/lib/quoteAge'
+import { swapQuoteIsFor, lessJitoTip, plusJitoTip } from '@/lib/handover'
+import { floorShown } from '@/lib/prices'
 import TxStatusLine from './TxStatus'
 
 /**
@@ -82,13 +83,8 @@ export default function NippinSwap() {
     const inputsNow = parsed?.ok ? { pair, sell, raw: parsed.raw.toString(), slippageBps } : null
     const quoteMatches = swapQuoteIsFor(quote?.inputs, inputsNow)
     useEffect(() => { if (quote && !quoteMatches) setQuote(null) }, [quote, quoteMatches])
-    useEffect(() => {
-        if (!quote) return
-        const left = QUOTE_MAX_AGE_MS - (Date.now() - quoteAt)
-        if (left <= 0) { setQuote(null); setExpired(true); return }
-        const id = setTimeout(() => { setQuote(null); setExpired(true) }, left)
-        return () => clearTimeout(id)
-    }, [quote, quoteAt])
+    // a quote goes when it is QUOTE_MAX_AGE_MS old — not while a transaction of this box is on its way (`quoteClock`)
+    useEffect(() => quoteClock(quote !== null, quoteAt, tx.busy, () => { setQuote(null); setExpired(true) }), [quote, quoteAt, tx.busy])
     useEffect(() => { setExpired(false) }, [amount, pair, sell, slippageBps])
 
     function reset(next: { pair?: SwapPair; sell?: boolean }) {
@@ -127,6 +123,8 @@ export default function NippinSwap() {
 
     const fmt = (raw: BN, token: Token, max = token === 'NIPPIN' ? 2 : 6) => num(Number(raw.toString()) / 10 ** TOKEN_DECIMALS[token], max)
     const out = (raw: BN) => num(lessJitoTip(Number(raw.toString()) / 10 ** TOKEN_DECIMALS[to], { unit: to, jito }), to === 'NIPPIN' ? 2 : 6)
+    // the guaranteed minimum: cut to the digits shown, never rounded up (`floorShown`)
+    const outAtLeast = (raw: BN) => num(floorShown(lessJitoTip(Number(raw.toString()) / 10 ** TOKEN_DECIMALS[to], { unit: to, jito }), to === 'NIPPIN' ? 2 : 6), to === 'NIPPIN' ? 2 : 6)
     const mark = markDeviation(burn)
     const needsTable = quote?.hops === 2 && table !== null && table !== 'ok'
     const held = market?.balances[from]
@@ -136,14 +134,14 @@ export default function NippinSwap() {
         <div className="card" data-testid="nippin-swap">
             <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
                 {SWAP_PAIRS.map(p => (
-                    <button key={p} className={p === pair ? '' : 'ghost'} style={{ padding: '4px 12px', fontSize: 13 }} aria-pressed={p === pair} onClick={() => reset({ pair: p })}>
+                    <button key={p} className={p === pair ? '' : 'ghost'} style={{ padding: '4px 12px', fontSize: 13 }} aria-pressed={p === pair} disabled={tx.busy} onClick={() => reset({ pair: p })}>
                         {pairTokens(p).join(' – ')}
                     </button>
                 ))}
             </div>
             <div className="row" style={{ marginBottom: 4 }}>
-                <button className={sell ? 'ghost' : ''} style={{ flex: 1 }} onClick={() => reset({ sell: false })} aria-pressed={!sell}>{t('swapDirection', { from: b, to: a })}</button>
-                <button className={sell ? 'sell' : 'ghost'} style={{ flex: 1 }} onClick={() => reset({ sell: true })} aria-pressed={sell}>{t('swapDirection', { from: a, to: b })}</button>
+                <button className={sell ? 'ghost' : ''} style={{ flex: 1 }} onClick={() => reset({ sell: false })} disabled={tx.busy} aria-pressed={!sell}>{t('swapDirection', { from: b, to: a })}</button>
+                <button className={sell ? 'sell' : 'ghost'} style={{ flex: 1 }} onClick={() => reset({ sell: true })} disabled={tx.busy} aria-pressed={sell}>{t('swapDirection', { from: a, to: b })}</button>
             </div>
 
             <label>{t('amountIn', { unit: from })}</label>
@@ -193,16 +191,17 @@ export default function NippinSwap() {
                 <div className="notice" style={{ margin: '14px 0' }} role="status" data-testid="swap-quote">
                     {/* with Jito ticked the tip leaves beside the swap: where SOL comes out both figures are less by it (lib/handover.ts) */}
                     {t('youReceive')} <strong className="mono">{out(quote.amountOut)}</strong> {to}
-                    {!quote.minOut.eq(quote.amountOut) && <div className="hint">{t('minKeep', { min: out(quote.minOut), unit: to, slippage: slippageBps / 100 })}</div>}
+                    {!quote.minOut.eq(quote.amountOut) && <div className="hint">{t('minKeep', { min: outAtLeast(quote.minOut), unit: to, slippage: slippageBps / 100 })}</div>}
                     {quote.minOut.eq(quote.amountOut) && quote.hops === 2 && <div className="hint">{t('swapExactOut')}</div>}
                     {quote.hops === 2 && quote.inputs.sell && <div className="hint">{t('swapSolLeftover')}</div>}
-                    {quote.maxIn && quote.maxIn.gt(quote.amountIn) && <div className="hint">{t('swapMaxIn', { max: fmt(quote.maxIn, from), unit: from, slippage: slippageBps / 100 })}</div>}
+                    {/* with Jito ticked the tip leaves the same wallet: where SOL is paid in it is in the figure (lib/handover.ts) */}
+                    {quote.maxIn && quote.maxIn.gt(quote.amountIn) && <div className="hint">{t('swapMaxIn', { max: fmt(plusJitoTip(quote.maxIn, { unit: from, jito }), from), unit: from, slippage: slippageBps / 100 })}</div>}
                     {quote.priceImpactBps >= 100 && <div className="hint warn">{t('priceImpact', { pct: (quote.priceImpactBps / 100).toFixed(2) })}</div>}
                     {quote.hops === 2 && <div className="hint">{t('swapTwoHops')}</div>}
                     {needsTable && <div className="hint err">{table === 'none' ? t('swapNeedsTable') : t('swapTableUnread')}</div>}
                 </div>
             )}
-            <TxStatusLine status={tx.status} doneText={t('swapDone')} />
+            <TxStatusLine status={tx.status} doneText={t('swapDone')} jitoOffered={!jito} />
 
             <div className="row" style={{ marginTop: 14 }}>
                 {!(quote && quoteMatches)

@@ -186,13 +186,25 @@ try {
     // ------------------------------------------------------------------------------------------------
     console.log(`\n7. A REFUSAL IS SHOWN WITH THE ENDPOINT'S OWN WORDS\n${line()}`)
     {
-        const refusing = { sendRawTransaction: async () => { throw new SendTransactionError({ action: 'send', signature: '', transactionMessage: 'Node is behind by 180 slots' }) } } as unknown as Connection
+        // a connection handed in answers through web3.js, whose error carries the node's words and not its code: the code is put beside them here, as the node sent it
+        const saying = (words: string, code?: number) => ({ sendRawTransaction: async () => { throw Object.assign(new SendTransactionError({ action: 'simulate', signature: '', transactionMessage: words }), code === undefined ? {} : { code }) } }) as unknown as Connection
         const built = await build()
+        const wallet = { publicKey: payer.publicKey, signTransaction: async (v: VersionedTransaction) => { v.sign([payer]); return v } } as never
         let err: unknown = null
-        try { await tx.sendViaWalletDetailed({ publicKey: payer.publicKey, signTransaction: async (v: VersionedTransaction) => { v.sign([payer]); return v } } as never, built, refusing) } catch (e) { err = e }
+        try { await tx.sendViaWalletDetailed(wallet, built, saying('Transaction simulation failed: Blockhash not found', -32002)) } catch (e) { err = e }
         const d = err ? describeTxError(err) : null
-        t('the endpoint says "Node is behind by 180 slots": the sentence carries those words alone',
-            d?.key === 'txSendRefused' && d.params?.msg === 'Node is behind by 180 slots', JSON.stringify(d?.params?.msg))
+        t('the endpoint refuses with "Transaction simulation failed: Blockhash not found" (-32002): the sentence carries those words alone',
+            d?.key === 'txSendRefused' && d.params?.msg === 'Transaction simulation failed: Blockhash not found', JSON.stringify(d?.params?.msg))
+        let behind: unknown = null, went: string | null = null
+        try { went = (await tx.sendViaWalletDetailed(wallet, built, saying('Node is behind by 180 slots', -32005))).route } catch (e) { behind = e }
+        let bare: unknown = null, wentBare: string | null = null
+        try { wentBare = (await tx.sendViaWalletDetailed(wallet, built, saying('Node is behind by 180 slots'))).route } catch (e) { bare = e }
+        t('…"Node is behind by 180 slots" (-32005) is no refusal, and neither is an error that names no code: no "nothing was sent" — the transaction goes on to its confirmation',
+            behind === null && went === 'unacknowledged' && bare === null && wentBare === 'unacknowledged', `${went ?? (behind as { kind?: string })?.kind} / ${wentBare ?? (bare as { kind?: string })?.kind}`)
+        let dup: unknown = null, wentDup: string | null = null
+        try { wentDup = (await tx.sendViaWalletDetailed(wallet, built, saying('Transaction simulation failed: This transaction has already been processed', -32002))).route } catch (e) { dup = e }
+        t('…and "This transaction has already been processed", under the very code a refusal carries (-32002), is none: the chain has the bytes — no "nothing was sent"',
+            dup === null && wentDup === 'unacknowledged', `${wentDup ?? (dup as { kind?: string })?.kind}`)
     }
 
     // ------------------------------------------------------------------------------------------------
@@ -387,7 +399,13 @@ try {
         const box = code('components/BuySell.tsx'), swapBox = code('components/NippinSwap.tsx')
         t('…and both boxes draw a sell\'s two figures through it: "You keep about" and "At least" in the trade box, "You receive" and "At least" in the NIPPIN swap',
             (box.match(/lessJitoTip\(quote\.(?:netOut \?\? quote\.amountOut|minNetOut \?\? 0), \{ unit: q\.key, jito \}\)/g) ?? []).length === 2
-            && /const out = \(raw: BN\) => num\(lessJitoTip\(Number\(raw\.toString\(\)\) \/ 10 \*\* TOKEN_DECIMALS\[to\], \{ unit: to, jito \}\)/.test(swapBox) && /\{out\(quote\.amountOut\)\}/.test(swapBox) && /min: out\(quote\.minOut\)/.test(swapBox))
+            && /const out = \(raw: BN\) => num\(lessJitoTip\(Number\(raw\.toString\(\)\) \/ 10 \*\* TOKEN_DECIMALS\[to\], \{ unit: to, jito \}\)/.test(swapBox) && /\{out\(quote\.amountOut\)\}/.test(swapBox)
+            && /const outAtLeast = \(raw: BN\) => num\(floorShown\(lessJitoTip\(Number\(raw\.toString\(\)\) \/ 10 \*\* TOKEN_DECIMALS\[to\], \{ unit: to, jito \}\), to === 'NIPPIN' \? 2 : 6\), to === 'NIPPIN' \? 2 : 6\)/.test(swapBox) && /min: outAtLeast\(quote\.minOut\)/.test(swapBox))
+        const more = handover.plusJitoTip
+        t('what a swap says leaves the wallet "at most": paid in SOL through Jito, the tip is IN the figure — 0.5 SOL reads 0.5001; paid in USDC or NIPPIN, and without Jito, the figure stands',
+            more(new BN(500_000_000), { unit: 'SOL', jito: true }).toString() === String(500_000_000 + tx.JITO_DEFAULT_TIP_LAMPORTS) && more(new BN(500_000_000), { unit: 'SOL', jito: false }).toString() === '500000000'
+            && more(new BN(12_500_000), { unit: 'USDC', jito: true }).toString() === '12500000' && more(new BN(40_000_000), { unit: 'NIPPIN', jito: true }).toString() === '40000000'
+            && /t\('swapMaxIn', \{ max: fmt\(plusJitoTip\(quote\.maxIn, \{ unit: from, jito \}\), from\), unit: from, slippage: slippageBps \/ 100 \}\)/.test(swapBox) && !/fmt\(quote\.maxIn, from\)/.test(swapBox))
         t('the trade box takes the sum from that one function and has the sentence with the tip in both languages', /buyLeaves\(\{/.test(box) && /tradeLeavesWalletTip/.test(box) && inBothLanguages('tradeLeavesWalletTip') && said('tradeLeavesWalletTip').every(l => /\{tip\} SOL/.test(l) && /Jito/.test(l)))
     }
 
@@ -447,6 +465,36 @@ try {
         const box = code('components/BuySell.tsx'), swap = code('components/NippinSwap.tsx')
         t('a quote dropped because it is 15 seconds old leaves a line in the trade box and in the NIPPIN swap',
             [box, swap].every(c => /setExpired\(true\)/.test(c) && /t\('quoteExpired'\)/.test(c) && /data-testid="quote-expired"/.test(c)) && inBothLanguages('quoteExpired'))
+        {
+            // the clock behind it (`quoteClock`, lib/quoteAge.ts), run with a short life in the test's own time
+            const age = await import('../lib/quoteAge.ts')
+            const wait = (ms: number) => new Promise<void>(r => setTimeout(r, ms))
+            const LIFE = age.QUOTE_MAX_AGE_MS
+            let dropped = 0
+            const drop = () => { dropped++ }
+            const taken = Date.now() - (LIFE - 60)                       // a quote with 60 ms left
+            const stop = age.quoteClock(true, taken, false, drop)
+            const before = dropped
+            await wait(120)
+            const ran = dropped
+            const held = age.quoteClock(true, taken, true, drop)        // the same quote, old by now, while a transaction is on its way
+            await wait(40)
+            const whileHeld = dropped
+            const after = age.quoteClock(true, taken, false, drop)      // the verdict is in: the clock runs again, and the old quote goes at once
+            const atOnce = dropped
+            const none = age.quoteClock(false, taken, false, drop)      // no quote, no clock
+            const fresh = age.quoteClock(true, Date.now(), false, drop) // a clock that is stopped drops nothing
+            fresh?.()
+            await wait(30)
+            t('the quote\'s clock: it drops the quote when it is fifteen seconds old — not before; a quote already that old goes at once; without a quote no clock runs, and a stopped clock drops nothing',
+                typeof stop === 'function' && before === 0 && ran === 1 && atOnce === 2 && after === undefined && none === undefined && typeof fresh === 'function' && dropped === 2, `${before} → ${ran} → ${atOnce} → ${dropped}`)
+            t('…and while a transaction of the box is on its way the clock stands still: the quote on the screen is neither dropped nor called old — the wallet is open over it',
+                held === undefined && whileHeld === ran, `${whileHeld} drop(s) while held`)
+            const effect = /useEffect\(\(\) => quoteClock\(quote !== null, quoteAt, tx\.busy, \(\) => \{ setQuote\(null\); setExpired\(true\) \}\), \[quote, quoteAt, tx\.busy\]\)/
+            t('both boxes run that one clock, held for as long as their transaction is busy; an old quote is still never sent — the click and the build look at its age themselves',
+                [box, swap].every(c => effect.test(c) && !/QUOTE_MAX_AGE_MS/.test(c) && (c.match(/quoteFresh\(quoteAt, Date\.now\(\)\)/g) ?? []).length === 2 && /builtWhileFresh\(/.test(c))
+                && /const busy = status\.state === 'building' \|\| status\.state === 'signing' \|\| status\.state === 'sent'/.test(code('lib/useTx.ts')))
+        }
         t('the creator\'s panel answers unreadable fees with a sentence about fees', /t\('claimUnreadable'\)/.test(code('components/ClaimPanel.tsx')) && !/quoteFailed/.test(code('components/ClaimPanel.tsx')) && inBothLanguages('claimUnreadable'))
         const burn = code('components/BurnPanel.tsx')
         t('the burn field: an empty field says nothing, a number above the maximum gets the sentence for too much, any other refusal the amount parser\'s own',
@@ -776,6 +824,170 @@ try {
                 && /const title = \(meta\?\.onChain \?\? chain\)\?\.name \|\| m\?\.name \|\| /.test(detail) && /const ticker = \(meta\?\.onChain \?\? chain\)\?\.symbol \|\| m\?\.symbol \|\| ''/.test(detail)
                 && /const alike = namedLikeNippin\(title, ticker, mint\)/.test(detail) && /const unitAlike = namedLikeUnit\(title, ticker\)/.test(detail))
         } finally { globalThis.fetch = noNetwork; meta.forgetSlowGateways() }
+    }
+
+    console.log(`\nTHE WALLET WINDOW, A WALLET THAT STAYS SILENT, AND THE GATE ON A BROWSER WITHOUT dvh\n${line()}`)
+    {
+        const prov = code('components/Providers.tsx'), css = text('app/globals.css'), pkg = JSON.parse(text('package.json')) as { dependencies: Record<string, string> }
+        t('three adapters are registered, each from its own package: Phantom, Solflare, Coinbase — and the three packages are dependencies',
+            /const wallets = useMemo\(\(\) => \[\s*new PhantomWalletAdapter\(\),\s*new SolflareWalletAdapter\(\),\s*new CoinbaseWalletAdapter\(\),\s*\], \[\]\)/.test(prov)
+            && ['phantom', 'solflare', 'coinbase'].every(w => new RegExp(`from '@solana/wallet-adapter-${w}'`).test(prov) && typeof pkg.dependencies[`@solana/wallet-adapter-${w}`] === 'string')
+            && Object.keys(pkg.dependencies).filter(d => /^@solana\/wallet-adapter-/.test(d)).sort().join(' ') === '@solana/wallet-adapter-coinbase @solana/wallet-adapter-phantom @solana/wallet-adapter-react @solana/wallet-adapter-react-ui @solana/wallet-adapter-solflare')
+        t('the wallet window carries one sentence of the app\'s own under its list — put in when the window opens, taken out when it closes — in both languages',
+            /<WalletWindowHint \/>/.test(prov) && /document\.querySelector\('\.wallet-adapter-modal-wrapper'\)/.test(prov) && /made\.className = 'wallet-window-hint'/.test(prov) && /made\.textContent = t\('walletNotListed'\)/.test(prov)
+            && /return \(\) => \{ clearTimeout\(id\); made\?\.remove\(\) \}/.test(prov) && inBothLanguages('walletNotListed'))
+        t('…shown where the pointer is a finger and nothing hovers, hidden everywhere else, and last in the window\'s column',
+            /\.wallet-window-hint \{\s*display: none; order: 99;/.test(css) && /@media \(hover: none\) and \(pointer: coarse\) \{\s*\.wallet-window-hint \{ display: block; \}\s*\}/.test(css)
+            && (css.replace(/\/\*[\s\S]*?\*\//g, '').match(/\.wallet-window-hint/g) ?? []).length === 2)
+        const useTx = await import('../lib/useTx.ts')
+        const status = code('components/TxStatus.tsx'), form = code('components/LaunchForm.tsx')
+        t('a wallet is waited on for 60 seconds before the panels say it has not answered', useTx.WALLET_SILENT_AFTER_MS === 60_000 && /useEffect\(\(\) => afterSilence\(waiting, setSilent\), \[waiting\]\)/.test(code('lib/useTx.ts')) && /ms: number = WALLET_SILENT_AFTER_MS/.test(code('lib/useTx.ts')))
+        t('the status line counts only while the wallet is asked, and draws the sentence under "Confirm in your wallet…": the one that names the Jito box where the panel offers it unticked, the other everywhere else',
+            /const silent = useWalletSilent\(status\.state === 'signing' && !status\.answered\)/.test(status)
+            && /\{strippedNote\(status\.stripped\)\}\s*\{silent && <span className="hint"[^>]*data-testid="tx-wallet-silent">\{t\(jitoOffered \? 'txWalletSilentJito' : 'txWalletSilent'\)\}<\/span>\}/.test(status))
+        t('once a wallet that only signs has answered, the line reads "Sending…" — in the status line and on the launch form\'s button — until the send is out',
+            /\{status\.answered \? t\('stepSending'\) : <>\{t\('stepConfirmWallet'\)\}…<\/>\}\{strippedNote\(status\.stripped\)\}/.test(status)
+            && /tx\.status\.state === 'signing' && tx\.status\.answered \? t\('stepSending'\)/.test(form) && inBothLanguages('stepSending') && said('stepSending')[0].includes("'Sending…'"))
+        const lines = ['BuySell', 'NippinSwap', 'ClaimPanel', 'StarBox', 'BurnPanel'].map(c => (code(`components/${c}.tsx`).match(/<TxStatusLine [^>]*\/>/g) ?? []).join(' '))
+        t('the trade box and the swap say whether their Jito box is unticked; the claim, the stars and the burn have none and say nothing of it',
+            lines.slice(0, 2).every(l => /jitoOffered=\{!jito\}/.test(l)) && lines.slice(2).every(l => l !== '' && !/jitoOffered/.test(l)), lines.map(l => /jitoOffered/.test(l) ? 'jito' : 'plain').join(' '))
+        t('the launch form, whose button is its status line, draws a sentence under its buttons while the wallet is asked — its own: a reload there costs the form and its files',
+            /const walletSilent = useWalletSilent\(tx\.status\.state === 'signing' && !tx\.status\.answered\)/.test(form) && /\{st\.k === 'busy' && walletSilent && <p className="hint" role="status" data-testid="tx-wallet-silent">\{t\('launchWalletSilent'\)\}<\/p>\}/.test(form) && !/txWalletSilent/.test(form)
+            && inBothLanguages('launchWalletSilent') && said('launchWalletSilent').every(l => !/Jito/.test(l)))
+        t('both sentences are there in both languages; the one names the box by the words on the box, the other names no Jito',
+            inBothLanguages('txWalletSilent') && inBothLanguages('txWalletSilentJito') && said('txWalletSilentJito')[0].includes('“Send through Jito”') && said('tradeJito')[0].includes('\'Send through Jito\'')
+            && said('txWalletSilentJito')[1].includes('“通过 Jito 发送”') && said('tradeJito')[1].includes('\'通过 Jito 发送\'') && said('txWalletSilent').every(l => !/Jito/.test(l)))
+        t('…and the count ends when a wallet that only signs has answered: the send path says so before it checks and sends the answer, and the status carries it',
+            /const sendRaw = async \(answer: Uint8Array\)[^\n]*\n\s*onAnswer\?\.\(\)/.test(code('lib/tx.ts')) && /\(\) => opts\.onStatus\?\.\(\{ state: 'signed' \}\)/.test(code('lib/tx.ts'))
+            && /if \(s\.state === 'signed'\) setStatus\(\{ state: 'signing', stripped, answered: true \}\)/.test(code('lib/useTx.ts')))
+        t('the notice for a browser without a wallet names the three extensions, and on a phone the wallet app\'s own browser — in both languages',
+            dict.includes("'Phantom, Solflare or Coinbase Wallet extension and reload. On a phone: open this page '") && dict.includes("'inside your wallet app’s own browser.'")
+            && dict.includes("安装 Phantom、Solflare 或 Coinbase Wallet 扩展后刷新页面。") && dict.includes("'手机上：请在钱包 App 自带的浏览器中打开本页。'") && !/Phantom or Solflare|Phantom 或 Solflare/.test(dict))
+        // the gate's heights: `vh` in the rule, `dvh` inside @supports — never both in one rule (the build keeps the last only)
+        const rules = css.replace(/\/\*[\s\S]*?\*\//g, '').match(/\.gate-(?:window|logo) \{[^}]*\}/g) ?? []
+        const twice = rules.filter(r => { const props = r.slice(r.indexOf('{') + 1, -1).split(';').map(d => d.split(':')[0].trim()).filter(Boolean); return new Set(props).size !== props.length })
+        t('no rule of the gate declares a property twice (a height in vh and again in dvh)', rules.length >= 7 && twice.length === 0, `${rules.length} rule(s), ${twice.length} with a property twice`)
+        t('…each of the gate\'s four heights stands in vh in its rule and in dvh inside @supports (height: 100dvh): the window\'s most, the phone\'s, the upright phone\'s window and logo',
+            /max-height: min\(max\(min\(32vh, 300px\), 250px\), calc\(100vh - 20px\)\);\n\s+display: flex/.test(css) && /@supports \(height: 100dvh\) \{\s*\.gate-window \{ max-height: min\(max\(min\(32vh, 300px\), 250px\), calc\(100dvh - 20px\)\); \}\s*\}/.test(css)
+            && /\.gate-window \{ width: 86vw; max-width: 340px; max-height: calc\(100vh - 24px\); \}\s*@supports \(height: 100dvh\) \{ \.gate-window \{ max-height: calc\(100dvh - 24px\); \} \}/.test(css)
+            && /max-height: 40vh; object-fit: contain;/.test(css) && /height: max\(46vh, 300px\); \}\s*@supports \(height: 100dvh\) \{\s*\.gate-logo \{ max-height: 40dvh; \}\s*\.gate-window \{ height: max\(46dvh, 300px\); \}\s*\}/.test(css))
+        t('…the lobby picture\'s height and the opened Verify card\'s likewise',
+            /width: 100%; height: max\(100vh, 56\.25vw\); margin: 0;/.test(css) && /@supports \(height: 100dvh\) \{ \.field \{ height: max\(100dvh, 56\.25vw\); \} \}/.test(css)
+            && /max-height: calc\(100vh - 150px\); overflow-y: auto;/.test(css) && /@supports \(height: 100dvh\) \{ html\.lobby footer \.verify \.card \{ max-height: calc\(100dvh - 150px\); \} \}/.test(css))
+        {
+            const up = await import('../scripts/upload-plan.mjs') as { contentStop: (o: { files: string[]; read: (f: string) => string; hash: string }) => string | null; manifestOf: (keys: Record<string, string>, ids: Record<string, string>) => unknown }
+            const asked: string[] = []
+            const toy: Record<string, string> = { 'a.js': 'var h="HASH"', 's.css': '.a{color:red}', 'p.html': '<p>x</p>', 'n.txt': 'https://fonts.googleapis.com', 'i.png': 'fonts.gstatic.com' }
+            const stop = up.contentStop({ files: Object.keys(toy), read: f => { asked.push(f); return toy[f] }, hash: 'HASH' })
+            const fontsOf = (line: string) => up.contentStop({ files: ['a.js'], read: () => `var h="HASH";${line}`, hash: 'HASH' })
+            t('the export\'s check before the upload reads its scripts, style sheets and pages and no other file — a text file or a picture is never opened — and stops on either of the two Google Fonts hosts, each alone',
+                stop === null && asked.join(' ') === 'a.js s.css p.html' && /Google Fonts/.test(fontsOf('"https://fonts.googleapis.com/css2"') ?? '') && /Google Fonts/.test(fontsOf('"https://fonts.gstatic.com/s/x.woff2"') ?? '') && fontsOf('"https://fonts.example.com"') === null, `${stop} | ${asked.join(' ')}`)
+            const refuses = (ids: Record<string, string>) => { try { up.manifestOf({ 'index.html': 'index.html', '404.html': '404.html', 'catalog': 'catalog.html' }, ids); return false } catch { return true } }
+            t('the manifest is not written with an id that is missing or empty: the index, the fallback and every key\'s file need one',
+                refuses({ 'index.html': 'I', 'catalog.html': 'C' }) && refuses({ 'index.html': 'I', '404.html': '', 'catalog.html': 'C' }) && refuses({ 'index.html': 'I', '404.html': 'F' })
+                && refuses({ 'index.html': 'I', '404.html': 'F', 'catalog.html': '' }) && !refuses({ 'index.html': 'I', '404.html': 'F', 'catalog.html': 'C' }))
+            const site = code('scripts/upload-site.mjs')
+            t('the upload script, after the build: the mobile wallet modal\'s three Google Fonts links are taken out of the built scripts, the export\'s files are listed in sorted order without the checksum list and the manifest, each line of the checksum list is the hash, two spaces and the name, and the build was handed the source hash',
+                /for \(const l of FONT_LINKS\) t = t\.split\(l\)\.join\(''\)\s+if \(t !== before\) \{ writeFileSync\(f, t\); patched\+\+ \}/.test(site) && (site.match(/'<link [^']*fonts\.(googleapis|gstatic)\.com[^']*>',/g) ?? []).length === 3
+                && /const files = walk\(outDir\)\.map\(p => relative\(outDir, p\)\.split\(sep\)\.join\('\/'\)\)\.filter\(f => f !== SUMS && f !== 'manifest\.json'\)\.sort\(\)/.test(site)
+                && /return `\$\{createHash\('sha256'\)\.update\(b\)\.digest\('hex'\)\}  \$\{f\}`/.test(site) && /writeFileSync\(join\(outDir, SUMS\), sums\.join\('\\n'\) \+ '\\n'\)/.test(site)
+                && /spawnSync\('npx', \['next', 'build'\], \{ cwd: root, stdio: 'inherit', env: \{ \.\.\.process\.env, NEXT_TELEMETRY_DISABLED: '1', NEXT_PUBLIC_BUILD_HASH: src\.hash \} \}\)/.test(site))
+        }
+        const plan = await import('../scripts/upload-plan.mjs') as { dvhWithoutFallback: (css: string) => string | null }
+        const sheets = ['app/globals.css', 'app/wallet-adapter.css'].map(f => text(f).replace(/\/\*[\s\S]*?\*\//g, ''))
+        t('no style sheet of the app holds a length in dvh outside @supports (height: 100dvh) — read with the function the build stops on', sheets.every(s => plan.dvhWithoutFallback(s) === null) && (sheets[0].match(/dvh/g) ?? []).length >= 12, sheets.map(s => plan.dvhWithoutFallback(s) ?? 'none').join(' | '))
+        t('that function: a dvh inside the block is none, also inside a media block and beside other rules; one outside is named by its rule — also one inside the block of another condition; a class that merely holds the letters is none',
+            plan.dvhWithoutFallback('.a{height:1vh}@supports (height:100dvh){.a{height:1dvh}}') === null
+            && plan.dvhWithoutFallback('@media (max-width:640px){.a{height:1vh}@supports (height:100dvh){.a{height:max(46dvh,300px)}.b{max-height:40dvh}}.c{x:1}}') === null
+            && plan.dvhWithoutFallback('.a{color:red}.b{max-height:calc(100dvh - 24px)}') === '.b{max-height:calc(100dvh - 24px)}'
+            && plan.dvhWithoutFallback('@supports (height:100dvh){.a{height:1dvh}}.b{height:2dvh}') === '.b{height:2dvh}' && plan.dvhWithoutFallback('.advh{color:red}') === null && plan.dvhWithoutFallback('') === null
+            // the block of ANOTHER condition is no shelter: only `@supports (height:100dvh)` says that the browser knows the unit
+            && plan.dvhWithoutFallback('@supports (display:grid){.a{height:1dvh}}') === '.a{height:1dvh}' && plan.dvhWithoutFallback('@supports (height:100vh){.a{height:1dvh}}') === '.a{height:1dvh}')
+        {
+            // the scan is one walk through the sheet: a long text without a brace, full of the letters, costs no more than its length
+            const started = Date.now()
+            const run = plan.dvhWithoutFallback(' 1dvh'.repeat(60_000)), behind = plan.dvhWithoutFallback('.a{color:red}' + ' 1dvh'.repeat(60_000))
+            const unclosed = plan.dvhWithoutFallback('.a{' + ' 1dvh'.repeat(60_000)), condition = plan.dvhWithoutFallback('.a{' + ' 1dvh'.repeat(60_000) + '{x:1}}')
+            const ms = Date.now() - started
+            const none = plan.dvhWithoutFallback('@media (min-height:50dvh){.a{color:red}}'), nested = plan.dvhWithoutFallback('@media (max-width:9px){.a{x:1}.b{height:7.5dvh;y:2}.c{z:3}}')
+            const named = plan.dvhWithoutFallback('.a{color:red}  .first{height:1dvh} .second{height:2dvh}')
+            t('…a length in dvh counts where it stands in a rule — the first such rule is named, with its selector, to its closing brace; in a condition, or outside any rule, it is none; and four texts of 300,000 characters, with no brace or with one that never closes, are read in a moment',
+                run === null && behind === null && unclosed === null && condition === null && none === null && nested === '.b{height:7.5dvh;y:2}' && named === '.first{height:1dvh}' && ms < 500, `${ms} ms`)
+        }
+    }
+
+    console.log(`\nA WALLET PICKED THAT CANNOT ANSWER, A BROWSER TOO OLD FOR THE APP, AND THE SMALL THINGS OF A PAGE\n${line()}`)
+    {
+        const useTx = await import('../lib/useTx.ts')
+        const pick = useTx.pickedCannotAnswer
+        t('a wallet PICKED from the window that cannot answer here is known as such: the window open, the wallet neither installed nor loadable — a wallet that answers, no wallet, or one remembered while the window is shut, is not',
+            pick(true, 'NotDetected') && pick(true, 'Unsupported') && !pick(true, 'Installed') && !pick(true, 'Loadable') && !pick(false, 'NotDetected') && !pick(false, 'Installed') && !pick(true, null) && !pick(false, null))
+        const prov = code('components/Providers.tsx')
+        t('…such a pick is answered at once — the notice a tap on "Connect" would have brought — and the selection is taken back, so the button reads "Connect Wallet" and opens the window again',
+            /function WalletPickGuard\(\{ onCannotAnswer \}: \{ onCannotAnswer: \(\) => void \}\) \{\s+const \{ wallet, select \} = useWallet\(\)\s+const \{ visible \} = useWalletModal\(\)\s+const windowOpen = useRef\(visible\); windowOpen\.current = visible\s+useEffect\(\(\) => \{\s+if \(!pickedCannotAnswer\(windowOpen\.current, wallet \? String\(wallet\.readyState\) : null\)\) return\s+onCannotAnswer\(\)\s+select\(null\)\s+\}, \[wallet, select, onCannotAnswer\]\)/.test(prov)
+            && /const cannotAnswer = useCallback\(\(\) => onError\(\{ name: 'WalletNotReadyError', message: '[^']+' \}\), \[onError\]\)/.test(prov)
+            && /<WalletModalProvider>\s+<WalletWindowName \/>\s+<WalletWindowHint \/>\s+<WalletPickGuard onCannotAnswer=\{cannotAnswer\} \/>/.test(prov)
+            && useTx.walletErrorKey({ name: 'WalletNotReadyError', message: 'x' }).key === 'walletNotReady' && said('walletNotReady')[0].includes('\'No wallet found in this browser. ') && said('walletSelect')[0].includes('walletSelect: \'Connect Wallet\',') && inBothLanguages('walletNotReady'))
+
+        t('…and the notice ends when a wallet has connected — the next pick may be one that answers, and the notice would stand beside its button; only the moment of connecting ends it',
+            /function WalletNoticeEnds\(\{ onConnected \}: \{ onConnected: \(\) => void \}\) \{\s+const \{ connected \} = useWallet\(\)\s+useEffect\(\(\) => \{ if \(connected\) onConnected\(\) \}, \[connected, onConnected\]\)\s+return null\s+\}/.test(prov)
+            && /const noticeEnds = useCallback\(\(\) => setError\(null\), \[\]\)/.test(prov) && /<WalletPickGuard onCannotAnswer=\{cannotAnswer\} \/>\s+<WalletNoticeEnds onConnected=\{noticeEnds\} \/>/.test(prov)
+            && (prov.match(/setError\(null\)/g) ?? []).length === 2)
+        t('the page-top notice is set through `walletNotice`: a transaction the wallet did not sign or send raises none there — the launch form\'s own sentence says "Do not reload this page", and the ordinary one up there said "Reload" — and takes down the notice that still stands, which speaks of an earlier answer',
+            /setError\(walletNotice\(e\)\)/.test(prov) && !/if \(said\) setError\(said\)/.test(prov) && (prov.match(/setError\(/g) ?? []).length === 3
+            && !/setError\(walletErrorKey\(e\)\)/.test(prov) && /import \{ walletNotice, pickedCannotAnswer \} from '@\/lib\/useTx'/.test(prov)
+            && useTx.walletNotice({ name: 'WalletSignTransactionError', message: 'x' }) === null && useTx.walletNotice({ name: 'WalletNotReadyError', message: 'x' })?.key === 'walletNotReady')
+        const buySell = code('components/BuySell.tsx'), swapBox = code('components/NippinSwap.tsx'), starBox = code('components/StarBox.tsx')
+        t('while a transaction of a box is on its way, the buttons that would clear its status line are disabled — Buy and Sell, the swap\'s pairs and its two directions, the currency a star is paid in: a buy that lands is not announced under the other tab, and the word it lands with is its side\'s; every other reset of a box waits for the verdict, and a box\'s own `reset` is called by those buttons alone',
+            /onClick=\{\(\) => reset\(false\)\} disabled=\{tx\.busy\} aria-pressed=\{!sell\}>\{t\('buy'\)\}/.test(buySell) && /onClick=\{\(\) => reset\(true\)\} disabled=\{tx\.busy\} aria-pressed=\{sell\}>\{t\('sell'\)\}/.test(buySell)
+            && (buySell.match(/onClick=\{\(\) => reset\(/g) ?? []).length === 2
+            && /aria-pressed=\{p === pair\} disabled=\{tx\.busy\} onClick=\{\(\) => reset\(\{ pair: p \}\)\}/.test(swapBox)
+            && /onClick=\{\(\) => reset\(\{ sell: false \}\)\} disabled=\{tx\.busy\}/.test(swapBox) && /onClick=\{\(\) => reset\(\{ sell: true \}\)\} disabled=\{tx\.busy\}/.test(swapBox) && (swapBox.match(/onClick=\{\(\) => reset\(/g) ?? []).length === 3
+            && /onClick=\{\(\) => \{ setPay\(p\); tx\.reset\(\) \}\} disabled=\{tx\.busy\} aria-pressed=\{pay === p\}/.test(starBox)
+            && [buySell, swapBox, starBox].every(s => (s.match(/tx\.reset\(\)/g) ?? []).length - (s.match(/if \(done\) tx\.reset\(\)/g) ?? []).length === 1)
+            // `reset(` that is no method of another object — the function itself and its callers: the two tabs; the pairs' button and the two directions; none in the star box
+            && ([[buySell, 3], [swapBox, 4], [starBox, 0]] as const).every(([s, n]) => (s.match(/(?<![.\w])reset\(/g) ?? []).length === n)
+            && /<TxStatusLine status=\{tx\.status\} doneText=\{sell \? t\('sold'\) : t\('bought'\)\} /.test(buySell))
+
+        const old = await import('../lib/tooOld.ts')
+        const page = (mark: boolean) => {
+            const calls: string[] = []
+            const win: Record<string, unknown> = {}
+            const el = { removeAttribute: (n: string) => { calls.push(`show:${n}`) } }
+            const doc = { getElementById: (id: string) => { calls.push(`find:${id}`); return el } }
+            if (mark) new Function('window', old.CAN_READ_SCRIPT)(win)          // a browser that cannot read a static block runs none of that script
+            new Function('window', 'document', old.TOO_OLD_SCRIPT)(win, doc)
+            return { calls, win }
+        }
+        const reads = page(true), cannot = page(false)
+        let alone = true
+        try { new Function('window', 'document', old.TOO_OLD_SCRIPT)({}, { getElementById: () => null }) } catch { alone = false }
+        t('a browser that reads the app\'s scripts sets the mark and never touches the page; one that cannot read a static block has no mark, and the line is shown — once, by taking its `hidden` away',
+            reads.win[old.READS_MARK] === 1 && reads.calls.length === 0 && cannot.win[old.READS_MARK] === undefined && cannot.calls.join(',') === `find:${old.TOO_OLD_ID},show:hidden` && alone, `${reads.calls.length} / ${cannot.calls.join(',')}`)
+        t('the first of the two scripts IS a static block — what the app\'s own scripts need; the second is plain ES5, and neither carries anything that would end the script element it is written into',
+            /\(class\{static\{window\.__nippinReads=1\}\}\)/.test(old.CAN_READ_SCRIPT) && !/=>|\blet\b|\bconst\b|\bclass\b|`|\?\.|\?\?|\.\.\./.test(old.TOO_OLD_SCRIPT) && /^\(function\(\)\{if\(window\.__nippinReads!==1\)\{var e=document\.getElementById\('too-old'\);if\(e\)e\.removeAttribute\('hidden'\)\}\}\)\(\)$/.test(old.TOO_OLD_SCRIPT)
+            && [old.CAN_READ_SCRIPT, old.TOO_OLD_SCRIPT, old.TOO_OLD_EN, old.TOO_OLD_ZH].every(x => !/<\/script|<!--|</.test(x)))
+        const layout = text('app/layout.tsx'), css = text('app/globals.css').replace(/\/\*[\s\S]*?\*\//g, '')
+        t('every page carries the line, hidden, in both languages, and the two scripts behind it — in front of everything the app draws',
+            /<body>\s+(?:\{\/\*[\s\S]*?\*\/\}\s+)?<p id=\{TOO_OLD_ID\} className="too-old" hidden><span lang="en">\{TOO_OLD_EN\}<\/span><br \/><span lang="zh">\{TOO_OLD_ZH\}<\/span><\/p>\s+<script dangerouslySetInnerHTML=\{\{ __html: CAN_READ_SCRIPT \}\} \/>\s+<script dangerouslySetInnerHTML=\{\{ __html: TOO_OLD_SCRIPT \}\} \/>\s+<Providers>/.test(layout)
+            && old.TOO_OLD_EN === 'This browser is too old for this app. Please update it, or open this page in a current browser.' && old.TOO_OLD_ZH === '此浏览器版本过旧，无法运行本应用。请更新浏览器，或使用新版浏览器打开本页面。')
+        t('…and no rule of the style sheet can show it: the line\'s own rule names no `display`, and the hidden one says "none"',
+            /\.too-old \{ max-width: 560px; margin: 64px auto 0; padding: 0 16px; text-align: center; \}\s+\.too-old\[hidden\] \{ display: none; \}/.test(css) && (css.match(/\.too-old/g) ?? []).length === 2)
+
+        const detail = code('components/TokenDetail.tsx'), form = code('components/LaunchForm.tsx')
+        t('the ticker beside a token\'s name carries neither the title\'s outline nor its drop: around the muted letters they left them unreadable',
+            /h1 \.muted \{ -webkit-text-stroke: 0; text-shadow: none; \}/.test(css) && (css.match(/h1 \.muted/g) ?? []).length === 1 && /<h1 data-testid="token-title" style=\{\{ margin: 0 \}\}>\{title\} \{ticker && <span className="muted" style=\{\{ fontWeight: 500 \}\}>\{ticker\}<\/span>\}/.test(detail))
+        t('the preview\'s "Show" / "Hide" button keeps its word in one piece beside the long line it stands next to',
+            /<button className="ghost" style=\{\{ padding: '2px 10px', fontSize: 13, whiteSpace: 'nowrap', flex: 'none' \}\} onClick=\{\(\) => setShowJson\(v => !v\)\}>/.test(form))
+        t('a label and what it names are joined by the language\'s own mark: ": " in English, the full-width colon and no space in Chinese — the token page\'s category and tags',
+            said('labelSep').length === 2 && said('labelSep')[0].includes('labelSep: \': \',') && said('labelSep')[1].includes('labelSep: \'：\',') && /\{t\('tokenCategory'\)\}\{t\('labelSep'\)\}\{t\(`cat_\$\{m\.category\}`\)\}/.test(detail) && /\{t\('tokenTags'\)\}\{t\('labelSep'\)\}\{m\.tags\.map/.test(detail) && !/\{t\('token(?:Category|Tags)'\)\}: /.test(detail))
+        t('"max" beside a balance reads "最大" in Chinese; a transaction that landed and failed is said without a word about burning, on every panel, in both languages',
+            said('swapMax')[0].includes('swapMax: \'max\',') && said('swapMax')[1].includes('swapMax: \'最大\',') && said('txFailed').length === 2
+            && said('txFailed')[0].includes('txFailed: \'The transaction landed and failed; nothing but the network fee was paid. Reload and try again.\',') && said('txFailed')[1].includes('txFailed: \'交易上链后失败；除网络费外没有付款。请刷新后重试。\','))
+        t('the burn page\'s state line takes the lines its sentence needs — in one line it is wider than a phone — with its light in the middle of the first of them',
+            /\.sub \.lamp \{ font-size: inherit; color: inherit; white-space: normal; align-items: flex-start; \}\s+\.sub \.lamp i \{ margin-top: calc\(\(1\.5em - 14px\) \/ 2\); \}/.test(css)
+            && /\.lamp i \{\s+width: 14px; height: 14px;/.test(css) && /^body \{[^}]*\bline-height: 1\.5;/m.test(css)
+            && /<p className="sub" data-testid="burn-ramp">\s+<span className=\{`lamp \$\{status\.open \? 'on' : 'off'\}`\}><i aria-hidden="true" \/><strong>/.test(code('components/BurnPanel.tsx')))
     }
 } catch (e) {
     failures++

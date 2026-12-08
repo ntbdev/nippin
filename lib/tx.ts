@@ -8,7 +8,9 @@
  *   launch's mint keypair) signed IN THE APP — after the wallet wherever
  *   the wallet can sign without sending (SEND) — and `SetComputeUnitLimit`
  *   set from a simulation (without it the runtime reserves 200,000 CU per
- *   instruction and the per-account ceiling collapses).
+ *   instruction and the per-account ceiling collapses). The finished
+ *   message — that limit in it — is simulated once more before the wallet
+ *   is asked; an error there stops the transaction, and nothing is signed.
  *
  *   THE SIMULATION GUARD — the recording, the touch, the registration,
  *   the claims and the rebate ride inside the user's transaction as
@@ -53,15 +55,20 @@
  *   confirmation has no word of them, until the verdict. The same bytes
  *   can execute once only, however often they are sent. Each send asks
  *   the node for no retries of its own (`maxRetries: 0`): the app
- *   repeats, and stops when it has its verdict. Nothing is repeated that
- *   a wallet broadcast, and nothing that Jito took (those bytes stay out
- *   of the public mempool).
+ *   repeats, and stops when it has its verdict. The app's first send
+ *   asks for the node's preflight, endpoint after endpoint until one
+ *   takes the bytes; the repeats go to every endpoint without it —
+ *   unless an endpoint has refused the bytes: then the repeats ask for
+ *   it too, and what a node has refused is not pushed past it. Jito's
+ *   block engine takes the bytes without a preflight. Nothing is
+ *   repeated that a wallet broadcast, and nothing that Jito took (those
+ *   bytes stay out of the public mempool).
  */
 import { ComputeBudgetProgram, Connection, PublicKey, SendTransactionError, SystemProgram, TransactionMessage, VersionedTransaction } from '@solana/web3.js'
 import type { AddressLookupTableAccount, Keypair, SimulatedTransactionResponse, TransactionInstruction } from '@solana/web3.js'
 import bs58 from 'bs58'
 import { connection } from './constants.ts'
-import { WALLET_CHAIN, askEndpoint, connectionFor, orderedEndpoints, twoEndpoints, type Endpoint } from './rpc.ts'
+import { WALLET_CHAIN, askEndpoint, connectionFor, orderedEndpoints, sendTransactionTo, timeoutSignal, twoEndpoints, type Endpoint, type SendAnswer } from './rpc.ts'
 import { lookupTables as lookupTablesOf } from './lookup.ts'
 
 /** The packet limit the network enforces, signatures included. */
@@ -133,7 +140,7 @@ export type BuiltTx = {
     lastValidBlockHeight: number
     /** The optional instructions the guard took out, in the caller's numbering. */
     stripped: Optional[]
-    /** Compute units the final simulation consumed. */
+    /** Compute units the simulation consumed that the limit was set from (the whole budget when it named none) — the floor under a limit of the wallet's own (`walletEdits`). */
     unitsConsumed: number
     /** The instructions actually in the transaction (after stripping), without the compute-budget prefix. */
     instructions: TransactionInstruction[]
@@ -173,8 +180,9 @@ async function simulate(conn: Connection, tx: VersionedTransaction): Promise<Sim
 
 /**
  * Builds the transaction: blockhash, simulation guard, compute limit,
- * size check, extra signers. Throws a `TxError` and sends nothing when
- * the transaction would fail where it must not.
+ * size check, one more simulation of the finished message, extra
+ * signers. Throws a `TxError` and sends nothing when the transaction
+ * would fail where it must not.
  */
 export async function buildTx(opts: {
     payer: PublicKey
@@ -285,9 +293,25 @@ export async function buildTx(opts: {
     // A simulation that names no consumption gets the whole budget: a limit guessed too low fails on the chain, fee paid.
     const limit = units === null ? MAX_COMPUTE_UNITS : Math.min(MAX_COMPUTE_UNITS, Math.max(COMPUTE_FLOOR, Math.ceil(units * COMPUTE_MARGIN) + 20_000))
     const tx = compile(opts.payer, blockhash, limit, live, tables)
-    if (opts.extraSigners?.length) tx.sign(opts.extraSigners)
     const size = serializedSize(tx)
     if (size === null || size > TX_SIZE_LIMIT) throw new TxError('tooLarge', `The transaction is ${size ?? 'over'} bytes; the limit is ${TX_SIZE_LIMIT}`)
+    // The finished message — that limit in it — once more, before the wallet is asked: the simulations above ran under the
+    // whole budget, this one runs under the limit the transaction carries. An error here stops the transaction; nothing
+    // is stripped any more, and nothing is signed.
+    let last: SimulatedTransactionResponse
+    try {
+        last = await simulate(conn, tx)
+    } catch (e) {
+        throw new TxError('noEndpoint', `The simulation could not run: ${(e as Error)?.message ?? e}`)
+    }
+    if (last.err) {
+        const f = instructionFailure(last)
+        const liveIndex = opts.instructions.map((_, i) => i).filter(i => keep[i])
+        const callerIndex = f && f.index >= 1 && f.index - 1 < liveIndex.length ? liveIndex[f.index - 1] : null
+        const program = callerIndex === null ? null : opts.instructions[callerIndex]?.programId.toBase58() ?? null
+        throw new TxError('simulationFailed', describeSimError(last), { code: f?.custom ?? null, instruction: callerIndex, program, logs: last.logs ?? null })
+    }
+    if (opts.extraSigners?.length) tx.sign(opts.extraSigners)
     return { tx, blockhash, lastValidBlockHeight, stripped, unitsConsumed: units ?? MAX_COMPUTE_UNITS, instructions: live, size, tables }
 }
 
@@ -332,7 +356,12 @@ function isLighthouseAssertion(ix: TransactionInstruction): boolean {
  * without a price (docs.phantom.com, "Solana priority fees": applied to transactions an app hands over, on
  * `signTransaction` as on `signAndSendTransaction`; seen on mainnet on trades it sent for this app, behind the app's own
  * compute-unit limit, which it left as it was). The app sets no price, so the wallet's is accepted — up to
- * `MAX_WALLET_PRIORITY_FEE_LAMPORTS` for the whole transaction, the price times the limit the app set.
+ * `MAX_WALLET_PRIORITY_FEE_LAMPORTS` for the whole transaction, the price times the limit the transaction carries.
+ *
+ * A compute-unit limit of the wallet's own, in the place of the app's — Solflare puts one there (1.5 times what its own
+ * simulation used) and the OKX extension (4 times), seen on mainnet on trades of this app, each with a price of its own
+ * as well. It is accepted when it is not below what the app's simulation consumed (`BuiltTx.unitsConsumed`: under that
+ * the transaction runs out of compute on the chain, fee paid) and not above the network's `MAX_COMPUTE_UNITS`.
  */
 export const MAX_WALLET_PRIORITY_FEE_LAMPORTS = 10_000_000   // 0.01 SOL
 const isBudget = (ix: TransactionInstruction) => ix.programId.equals(ComputeBudgetProgram.programId)
@@ -343,7 +372,9 @@ const isPrice = (ix: TransactionInstruction) => isBudget(ix) && ix.keys.length =
  * "unreadable" for every wallet that adds a price), while a DataView reads the same in a browser and in Node.
  */
 const dataOf = (ix: TransactionInstruction) => new DataView(ix.data.buffer, ix.data.byteOffset, ix.data.byteLength)
-/** The compute-unit limit a list of instructions sets (`SetComputeUnitLimit`, variant byte 2, a u32); the runtime's most when it sets none. */
+/** A compute-unit limit (`SetComputeUnitLimit`, variant byte 2, a u32, no accounts). */
+const isLimit = (ix: TransactionInstruction) => isBudget(ix) && ix.keys.length === 0 && ix.data.length === 5 && ix.data[0] === 2
+/** The compute-unit limit a list of instructions sets; the runtime's most when it sets none. */
 const limitOf = (ixs: TransactionInstruction[]): number => {
     const ix = ixs.find(x => isBudget(x) && x.data.length === 5 && x.data[0] === 2)
     return ix ? dataOf(ix).getUint32(1, true) : MAX_COMPUTE_UNITS
@@ -354,7 +385,7 @@ export const priorityFeeLamports = (microLamportsPerUnit: bigint, units: number)
 /** Why a wallet's answer is not the transaction it was handed — what the panel's sentence names (`lib/useTx.ts`). */
 export type WalletRefusal =
     | { what: 'priorityFee'; lamports: number }   // a priority fee above the cap was added
-    | { what: 'computeBudget' }                   // the app's compute-budget instructions changed, or more than a single price was added
+    | { what: 'computeBudget' }                   // the compute budget changed past what is accepted: a second price, a second limit, a limit below the app's measured consumption or above the network's most, anything else
     | { what: 'program'; program: string }        // an instruction of another program was added
     | { what: 'ownChanged' }                      // an instruction of the app is changed or missing
     | { what: 'signers' }                         // another payer, another blockhash, a signer added
@@ -370,16 +401,20 @@ export type WalletEdit = { ok: true } | ({ ok: false } & WalletRefusal)
  *
  *   - Lighthouse ASSERTIONS, any number, anywhere — none signed by anyone but the payer;
  *   - ONE priority fee (`SetComputeUnitPrice`), where the app set none, costing no more than
- *     `MAX_WALLET_PRIORITY_FEE_LAMPORTS` over the limit the app set.
+ *     `MAX_WALLET_PRIORITY_FEE_LAMPORTS` over the limit the transaction carries.
  *
- * Anything else is refused, and the answer says which: the app's compute-budget instructions changed or a second price
- * (`computeBudget`), an instruction of another program — a Lighthouse memory write among them — (`program`), an
- * instruction of the app changed or missing (`ownChanged`), another payer or blockhash or a signer added (`signers`), a
- * transaction past the packet limit (`tooLarge`), bytes that cannot be read (`unreadable`). `tables` are the lookup
- * tables the message was compiled with (a wallet re-compiles against the same ones); without them a message that uses a
- * table cannot be read and is refused.
+ * And what a wallet may REPLACE: the app's compute-unit limit, by ONE of its own in the same place, not below `consumed`
+ * — what the app's simulation consumed — and not above `MAX_COMPUTE_UNITS`. Without `consumed` no other limit than the
+ * app's is accepted.
+ *
+ * Anything else is refused, and the answer says which: a second price, a second limit, a limit below the app's measured
+ * consumption or any other change to the compute budget (`computeBudget`), an instruction of another program — a
+ * Lighthouse memory write among them — (`program`), an instruction of the app changed or missing (`ownChanged`), another
+ * payer or blockhash or a signer added (`signers`), a transaction past the packet limit (`tooLarge`), bytes that cannot
+ * be read (`unreadable`). `tables` are the lookup tables the message was compiled with (a wallet re-compiles against the
+ * same ones); without them a message that uses a table cannot be read and is refused.
  */
-export function walletEdits(signed: Uint8Array, built: VersionedTransaction, tables: AddressLookupTableAccount[] = []): WalletEdit {
+export function walletEdits(signed: Uint8Array, built: VersionedTransaction, tables: AddressLookupTableAccount[] = [], consumed?: number): WalletEdit {
     // the packet limit as a RULE of the check, not an accident of web3.js's serializer — a wallet's answer whose MESSAGE
     // fits the 1,232-byte buffer while the transaction (two signatures on a launch) does not is refused
     if (signed.length > TX_SIZE_LIMIT) return { ok: false, what: 'tooLarge' }
@@ -396,18 +431,25 @@ export function walletEdits(signed: Uint8Array, built: VersionedTransaction, tab
         const prices = ours.instructions.some(isPrice) ? [] : others.instructions.filter(isPrice)
         const guards = others.instructions.filter(isLighthouseAssertion)
         const rest = others.instructions.filter(ix => !isLighthouseAssertion(ix) && !prices.includes(ix))   // a Lighthouse memory write stays here and is named as added
-        // the compute budget is the app's, untouched: its limit as set, nothing beside it but a single price
+        // a limit of the wallet's own stands for the app's when it is one limit for one, within the two bounds
+        const replaces = (mine: TransactionInstruction, other: TransactionInstruction) => {
+            if (consumed === undefined || !isLimit(mine) || !isLimit(other)) return false
+            const units = dataOf(other).getUint32(1, true)
+            return units >= consumed && units <= MAX_COMPUTE_UNITS
+        }
+        const fits = (mine: TransactionInstruction, other: TransactionInstruction) => same(mine, other) || replaces(mine, other)
+        // the compute budget is the app's: its limit as set or one of the wallet's in its place, nothing beside it but a single price
         const ourBudget = ours.instructions.filter(isBudget), theirBudget = rest.filter(isBudget)
-        if (prices.length > 1 || ourBudget.length !== theirBudget.length || !ourBudget.every((ix, i) => same(ix, theirBudget[i]))) return { ok: false, what: 'computeBudget' }
+        if (prices.length > 1 || ourBudget.length !== theirBudget.length || !ourBudget.every((ix, i) => fits(ix, theirBudget[i]))) return { ok: false, what: 'computeBudget' }
         // every instruction of the app, in its order; what stands among them and is none of them was added
         let next = 0
         const added: TransactionInstruction[] = []
-        for (const ix of rest) { if (next < ours.instructions.length && same(ours.instructions[next], ix)) next++; else added.push(ix) }
+        for (const ix of rest) { if (next < ours.instructions.length && fits(ours.instructions[next], ix)) next++; else added.push(ix) }
         if (next < ours.instructions.length) return { ok: false, what: 'ownChanged' }
         if (added.length > 0) return { ok: false, what: 'program', program: added[0].programId.toBase58() }
         if (!guards.every(g => g.keys.every(k => !k.isSigner || k.pubkey.equals(ours.payerKey)))) return { ok: false, what: 'signers' }
         if (prices.length === 1) {
-            const fee = priorityFeeLamports(dataOf(prices[0]).getBigUint64(1, true), limitOf(ours.instructions))
+            const fee = priorityFeeLamports(dataOf(prices[0]).getBigUint64(1, true), limitOf(rest))   // the limit the transaction carries: the wallet's where it put its own
             // (a figure past what a number holds exactly is drawn as the largest that is one: it is far over the cap either way)
             if (fee > BigInt(MAX_WALLET_PRIORITY_FEE_LAMPORTS)) return { ok: false, what: 'priorityFee', lamports: Number(fee > BigInt(Number.MAX_SAFE_INTEGER) ? BigInt(Number.MAX_SAFE_INTEGER) : fee) }
         }
@@ -489,7 +531,7 @@ export const isRejection = (e: unknown): boolean => {
  * and broadcasts them (a signer-only wallet, Jito, the Jito fallback) the
  * signature is not whatever the endpoint or the block engine ANSWERS — a
  * lying one could name a signature of nothing, the app would poll that
- * for a minute, both witnesses would call it "expired", the user would
+ * for half a minute, both witnesses would call it "expired", the user would
  * send again, and both would land. The signature is a function of the
  * bytes; nobody needs to be asked.
  */
@@ -543,16 +585,61 @@ export function withJitoTip(payer: PublicKey, instructions: TransactionInstructi
     return [...instructions, jitoTipIx(payer, lamports)]
 }
 
-/** Posts a signed transaction to Jito; returns its signature, or throws (the caller falls back). */
-async function sendToJito(signed: Uint8Array): Promise<string> {
+/**
+ * The JSON-RPC codes with which a node says it did NOT take a transaction: its preflight failed it (-32002, the simulation;
+ * -32003, a signature that does not verify) or it could not read it (-32602, invalid parameters). Any other error a node
+ * answers — "node is behind", an internal error, a relay's "upstream request timeout" — says nothing about the bytes: they
+ * may have gone on before the error came back.
+ */
+export const REFUSAL_CODES: ReadonlySet<number> = new Set([-32002, -32003, -32602])
+/**
+ * A node whose preflight fails a transaction because the chain has ALREADY PROCESSED it has not refused it: the bytes are
+ * out — by another hand than this send's — and "nothing was sent" would invite a second transaction. Read off the
+ * simulation's error where the node hands it on (`data.err`), and off the node's words.
+ */
+const alreadyProcessed = (message: string, data?: unknown): boolean =>
+    (data as { err?: unknown } | null | undefined)?.err === 'AlreadyProcessed' || /already (been )?processed/i.test(message)
+/**
+ * What ONE node's answer to the first send says about the bytes: `taken` — a result; `out` — the node did not take them
+ * from this send and says the chain has them already; `refused`, with the node's own words — one of `REFUSAL_CODES`; and
+ * `silent` — any other error the node answered: no word about the bytes. (No answer at all — no connection, the timeout,
+ * a status that is not 2xx — is not read here: `sendTransactionTo` throws.)
+ */
+function wordOf(a: SendAnswer): 'taken' | 'out' | 'silent' | { refused: string } {
+    if ('result' in a) return 'taken'
+    const { code, message, data } = a.error
+    if (code === -32002 && alreadyProcessed(message, data)) return 'out'
+    if (REFUSAL_CODES.has(code)) return { refused: message.trim() || `JSON-RPC error ${code}` }
+    return 'silent'
+}
+
+/** How long the block engine is waited on before the bytes go the ordinary way: ten seconds — it answers in well under one, and a blockhash lives about half a minute. */
+export const JITO_TIMEOUT_MS = 10_000
+let jitoTimeoutMs = JITO_TIMEOUT_MS
+/** For the tests: the wait on the block engine, ms. */
+export function setJitoTimeoutMs(ms: number) { jitoTimeoutMs = ms }
+
+/**
+ * Posts a signed transaction to Jito and reads the answer: `taken` — the block engine has it; `refused` — it ANSWERED
+ * that it does not: an HTTP status of the 4xx family (its rate limit answers 429), or a JSON-RPC error with one of
+ * `REFUSAL_CODES`. Throws where there is no such answer — no connection, nothing within `JITO_TIMEOUT_MS`, a 5xx, a body
+ * the app cannot read, any other error: the bytes may be with the block engine then.
+ */
+async function sendToJito(signed: Uint8Array): Promise<'taken' | 'refused'> {
     const res = await fetch(JITO_SEND_URL, {
         method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'sendTransaction', params: [Buffer.from(signed).toString('base64'), { encoding: 'base64' }] }),
+        signal: timeoutSignal(jitoTimeoutMs),
     })
+    if (res.status >= 400 && res.status < 500) return 'refused'
     if (!res.ok) throw new Error(`Jito answered HTTP ${res.status}`)
-    const body = await res.json() as { result?: string; error?: { message?: string } }
-    if (!body.result) throw new Error(`Jito refused: ${body.error?.message ?? 'no result'}`)
-    return normaliseSignature(body.result)
+    const body = await res.json() as { result?: string; error?: { code?: unknown; message?: string } }
+    if (!body.result) {
+        if (typeof body.error?.code === 'number' && REFUSAL_CODES.has(body.error.code)) return 'refused'
+        throw new Error(`Jito answered no result: ${body.error?.message ?? 'nothing'}`)
+    }
+    normaliseSignature(body.result)   // an answer that is no signature is no answer the app can read
+    return 'taken'
 }
 
 export type SendRoute = 'wallet' | 'endpoint' | 'jito' | 'adapter' | 'jito-fallback' | 'wallet-no-jito' | 'unacknowledged'
@@ -589,7 +676,8 @@ export function signedPrograms(signed: Uint8Array, tables: AddressLookupTableAcc
  * returned. Phantom's developer documentation asks for this order
  * ("for multiple signers, have Phantom sign first"). A wallet handed a
  * transaction without a signature may add to it what it adds to any
- * other — Phantom its priority fee and its Lighthouse guards — and
+ * other — Phantom its priority fee and its Lighthouse guards, Solflare
+ * and the OKX extension a compute-unit limit of their own as well — and
  * `walletEdits` says what of that the app accepts. Only a wallet that
  * cannot sign without sending (route 1 alone, route 4) is still handed
  * the transaction with the app's signatures in it — it broadcasts the
@@ -599,6 +687,8 @@ export async function sendViaWalletDetailed(
     adapter: AdapterLike, built: BuiltTx, conn: Connection = connection as Connection, opts: { jito?: boolean } = {},
     /** The app's own signers (the launch's mint): they sign AFTER the wallet, over the message it returned, on the routes where the wallet only signs. */
     extraSigners: Keypair[] = [],
+    /** Called when a wallet that only signs has handed its answer back, before the app checks and sends it: the wait on the wallet is over. */
+    onAnswer?: () => void,
     /** `resend`: sends the same signed bytes again, on the routes where the app itself broadcast them; absent where a wallet or Jito did. */
 ): Promise<{ signature: string; route: SendRoute; programs?: string[]; resend?: () => Promise<void> }> {
     const pk = adapter.publicKey
@@ -616,20 +706,25 @@ export async function sendViaWalletDetailed(
     // on the routes where the WALLET only signs, nothing has left the app when it throws or returns bytes the app cannot
     // use — the user must be told "nothing was sent", not "sent but not confirmed"
     let signOnly = false
-    const sendRaw = async (signed: Uint8Array): Promise<{ signature: string; route: SendRoute; programs?: string[]; resend?: () => Promise<void> }> => {
+    const sendRaw = async (answer: Uint8Array): Promise<{ signature: string; route: SendRoute; programs?: string[]; resend?: () => Promise<void> }> => {
+        onAnswer?.()
+        // A copy of the wallet's answer, made before it is looked at: the check below, every endpoint's send and every
+        // repeat read THIS array, seconds apart — a provider that goes on writing into the one it handed back changes
+        // nothing that is checked or sent.
+        let signed: Uint8Array = Uint8Array.from(answer)
         // The bytes the wallet hands back must be THE transaction that was built — the same message, signed. A wallet
         // (or an extension in its place) that returns another transaction would otherwise be broadcast by the app and
         // reported as the trade the user quoted; the launch's mint signature would not even survive a changed message.
         // Nothing is sent that the app did not build.
-        const answer = walletEdits(signed, reference, built.tables)
-        if (!answer.ok) {
-            const { ok: _refused, ...edit } = answer
+        const verdict = walletEdits(signed, reference, built.tables, built.unitsConsumed)
+        if (!verdict.ok) {
+            const { ok: _refused, ...edit } = verdict
             throw new TxError('walletTampered', `The wallet returned a transaction other than the one it was handed (${edit.what}); nothing was sent`, { edit })
         }
         // The app's own signers (the launch's mint) sign HERE, after the wallet, over the message `walletEdits` has
-        // accepted — the wallet's, with what it added (a priority fee, Lighthouse guards). A signature made over the
+        // accepted — the wallet's, with what it added (a priority fee, Lighthouse guards) or put in (a limit). A signature made over the
         // message as it was built would be over another message then, and the chain would refuse the transaction at
-        // signature verification (it never lands: "expired" after a minute, every retry the same). UNCONDITIONALLY: the
+        // signature verification (it never lands: "expired" after half a minute, every retry the same). UNCONDITIONALLY: the
         // wallet was handed empty slots, and one that returns a slot filled or garbled (nothing it needs: the key is the
         // app's) gets it rewritten — ed25519 is deterministic, the bytes are the right ones either way.
         if (extraSigners.length) {
@@ -639,55 +734,75 @@ export async function sendViaWalletDetailed(
         // the signature is the bytes' own; what the endpoint or the block engine answers is not consulted
         const signature = signatureOf(signed)
         const programs = signedPrograms(signed, built.tables) ?? undefined   // the landed numbering, guards included
-        let jitoFailed = false
+        // Jito first, where it was asked for. It takes the bytes: done, and nobody else is handed them. It ANSWERS that it
+        // does not (`refused`): the ordinary way, and the bytes are not with it. No answer the app can read (`silent`): the
+        // ordinary way as well — and the bytes MAY be with it.
+        let jito: 'none' | 'refused' | 'silent' = 'none'
         if (opts.jito) {
-            try { await sendToJito(signed); return { signature, route: 'jito', programs } } catch { jitoFailed = true /* Jito unreachable or refusing: the ordinary way, and the status line says so */ }
+            try { if (await sendToJito(signed) === 'taken') return { signature, route: 'jito', programs }; jito = 'refused' } catch { jito = 'silent' }
         }
-        // A send that throws is one of two things, and neither is "No RPC endpoint answers. Nothing was sent":
-        //  - the endpoint ANSWERED with a refusal of its own (a JSON-RPC error): it did not take the transaction. The next
-        //    endpoint is asked; when every one refuses — and Jito was not tried — nothing was sent anywhere, and the
-        //    refusal is shown with the endpoint's own words (`sendRefused`).
-        //  - no answer at all: a timeout, a network error, a 5xx — each of which can follow a request the node had already
-        //    taken; likewise a block engine whose answer could not be read. The bytes MAY be out. The signature is known, so
-        //    the transaction goes on to the confirmation, which ends in "confirmed" or "expired" truthfully, and the panel
-        //    has the signature to look up.
+        // What a party that was handed the bytes says is one of three things:
+        //  - it TOOK them (a result): they are out.
+        //  - it REFUSED them, in an answer that says so (`REFUSAL_CODES`; Jito: `sendToJito`): it does not have them. The
+        //    next endpoint is asked.
+        //  - NO WORD: no answer at all — a timeout, a network error, a 5xx, each of which can follow a request the node
+        //    had already taken — or an error that is no refusal, or a block engine whose answer could not be read. The
+        //    bytes MAY be out. And a node that says the chain has processed them ALREADY has given no word about this
+        //    send either: they are out by another hand (the next endpoint is asked all the same).
+        // "Nothing was sent" (`sendRefused`, with the last endpoint's own words) is said only when EVERYONE who was handed
+        // the bytes refused them. Where anyone gave no word and nobody took them, the signature is known, so the
+        // transaction goes on to the confirmation, which ends in whatever verdict it reaches — confirmed, landed and
+        // failed, expired, or "sent but not confirmed" — and the panel has the signature to look up.
         //
-        // Through the app's shared connection the two cannot be told apart: that connection goes on to the next endpoint
-        // by itself, so a first endpoint that gave no answer and a second that refused come back as ONE refusal —
-        // "Nothing was sent", with the bytes possibly out at the first. The send asks every usable endpoint ITSELF, in
-        // the list's order, until one takes the bytes, and keeps what each said: "nothing was sent" only when every
-        // endpoint that was asked answered with a refusal. One that gave no answer rests like after any failed request.
-        // (A connection handed in is the caller's whole world: it alone is asked.)
-        let uncertain = jitoFailed
+        // Through the app's shared connection a refusal and no word cannot be told apart: that connection goes on to the
+        // next endpoint by itself, so a first endpoint that gave no answer and a second that refused come back as ONE
+        // refusal — "Nothing was sent", with the bytes possibly out at the first. The send asks every usable endpoint
+        // ITSELF, in the list's order, until one takes the bytes, and keeps what each said. One that gave no ANSWER rests
+        // like after any failed request; one that answered — a refusal, or an error that says nothing about the bytes —
+        // stays in use: the confirmation that follows needs it as a witness. (A connection handed in is the caller's
+        // whole world: it alone is asked, and through web3.js, whose error does not carry the node's code — a refusal is
+        // read there only where the error names one, `code`; anything else is no word.)
+        let uncertain = jito === 'silent'
         let refusal: string | null = null
         const own = conn === (connection as Connection)
         const ways: Endpoint[] = own ? orderedEndpoints() : []
-        // The SAME bytes, again, to every usable endpoint — what the confirmation calls while it has no word of the
+        // The first send asks for the node's preflight, endpoint after endpoint until one takes the bytes: an endpoint
+        // whose preflight fails the transaction refuses it, and when every endpoint refuses, nothing was sent.
+        const sendOptions = { skipPreflight: false, preflightCommitment: 'confirmed', maxRetries: 0 } as const
+        // The SAME bytes, again, to every endpoint the first send could use (`ways`) — what the confirmation calls while it has no word of the
         // signature. An answer to a repeat decides nothing (a node that has the transaction refuses it as already processed,
-        // one past the blockhash as too old); the verdict is the confirmation's alone.
-        const sendOptions = { skipPreflight: true, preflightCommitment: 'confirmed', maxRetries: 0 } as const
+        // one past the blockhash as too old); the verdict is the confirmation's alone. The repeats go out without the
+        // preflight: they are the same bytes — unless an endpoint has refused them: then the repeats ask for it too, and
+        // what a node has refused is not pushed past it.
+        const resendOptions = { skipPreflight: true, preflightCommitment: 'confirmed', maxRetries: 0 } as const
         const resend = async (): Promise<void> => {
             const all = own ? ways.map(e => connectionFor(e)) : [conn]
-            await Promise.all(all.map(c => c.sendRawTransaction(signed, sendOptions).then(() => undefined, () => undefined)))
+            const options = refusal !== null ? sendOptions : resendOptions
+            await Promise.all(all.map(c => c.sendRawTransaction(signed, options).then(() => undefined, () => undefined)))
         }
-        const sent = { signature, route: (jitoFailed ? 'jito-fallback' : 'endpoint') as SendRoute, programs, resend }
+        const sent = { signature, route: (jito === 'none' ? 'endpoint' : 'jito-fallback') as SendRoute, programs, resend }
         if (own) {
+            const base64 = Buffer.from(signed).toString('base64')
             for (const e of ways) {
                 let asked = false
-                const said = await askEndpoint(e, async (c): Promise<{ refusal: string | null }> => {
+                const said = await askEndpoint(e, async () => {
                     asked = true
-                    try { await c.sendRawTransaction(signed, sendOptions); return { refusal: null } }
-                    catch (err) { if (err instanceof SendTransactionError) return { refusal: refusalWords(err) }; throw err }
+                    return wordOf(await sendTransactionTo(e, base64, sendOptions))   // throws where the node gave no answer
                 })
-                if (said === null) { if (asked) uncertain = true; continue }   // no answer: the bytes may be out there
-                if (said.refusal === null) return sent
-                refusal = said.refusal
+                if (said === null) { if (asked) uncertain = true; continue }           // no answer: the bytes may be out there, and the endpoint rests
+                if (said === 'taken') return sent
+                if (said === 'out' || said === 'silent') { uncertain = true; continue }   // an answer, and no word about this send: the chain has the bytes already, or an error that is no refusal
+                refusal = said.refused
             }
-            // not one endpoint could be asked: nothing left the app, and that is not a refusal
+            // nobody was handed the bytes, or Jito alone and it refused them: nothing left the app, and that is not an endpoint's refusal
             if (!uncertain && refusal === null) throw new TxError('noEndpoint', 'No RPC endpoint is available; nothing was sent')
         } else {
             try { await conn.sendRawTransaction(signed, sendOptions); return sent }
-            catch (e) { if (e instanceof SendTransactionError) refusal = refusalWords(e); else uncertain = true }
+            catch (e) {
+                const code = (e as { code?: unknown } | null)?.code
+                if (e instanceof SendTransactionError && typeof code === 'number' && REFUSAL_CODES.has(code) && !(code === -32002 && alreadyProcessed(refusalWords(e)))) refusal = refusalWords(e)
+                else uncertain = true
+            }
         }
         if (!uncertain && refusal !== null) throw new TxError('sendRefused', `The endpoints refused the transaction: ${refusal}`)
         return { signature, route: 'unacknowledged', programs, resend }
@@ -725,7 +840,7 @@ export async function sendViaWalletDetailed(
             return sendRaw(signed.serialize())
         }
         if (adapter.sendTransaction) {
-            const sig = await adapter.sendTransaction(forWallet(), conn, { skipPreflight: true, preflightCommitment: 'confirmed' })
+            const sig = await adapter.sendTransaction(forWallet(), conn, { skipPreflight: false, preflightCommitment: 'confirmed' })
             return { signature: normaliseSignature(sig), route: opts.jito ? 'wallet-no-jito' : 'adapter' }
         }
         throw new TxError('walletUnsupported', 'The wallet can neither sign nor send a transaction')
@@ -762,7 +877,7 @@ type ConfirmStatus =
     | { state: 'pending'; signature: string; seconds: number }
     | { state: 'confirmed'; signature: string; slot: number }
 
-/** How long a sent transaction is waited on before the panel says "sent but not confirmed": 90 s — past a blockhash's life of about a minute. */
+/** How long a sent transaction is waited on before the panel says "sent but not confirmed": 90 s — past a blockhash's life of about half a minute (150 blocks). */
 export const CONFIRM_MAX_SECONDS = 90
 /** The pause between two status polls. */
 export const CONFIRM_INTERVAL_MS = 1_500
@@ -927,7 +1042,8 @@ export async function runTx(opts: {
     jitoTipLamports?: number
     /** By default the app's table (lib/lookup.ts); `[]` builds without one. */
     lookupTables?: AddressLookupTableAccount[]
-    onStatus?: (s: ConfirmStatus | { state: 'building' } | { state: 'signing' } | { state: 'built'; built: BuiltTx } | { state: 'sent'; signature: string; route: SendRoute }) => void
+    /** `signed`: a wallet that only signs has answered, and the app is sending its bytes — between `signing` and `sent`. */
+    onStatus?: (s: ConfirmStatus | { state: 'building' } | { state: 'signing' } | { state: 'signed' } | { state: 'built'; built: BuiltTx } | { state: 'sent'; signature: string; route: SendRoute }) => void
 }): Promise<{ signature: string; slot: number; built: BuiltTx; route: SendRoute }> {
     opts.onStatus?.({ state: 'building' })
     // the app's lookup table (lib/lookup.ts) when it can be read: addresses in it cost one byte instead of thirty-two
@@ -936,7 +1052,7 @@ export async function runTx(opts: {
     const built = await buildTx({ payer: opts.payer, instructions, optional: opts.optional, extraSigners: opts.extraSigners, lookupTables })
     opts.onStatus?.({ state: 'built', built })
     opts.onStatus?.({ state: 'signing' })
-    const { signature, route, programs, resend } = await sendViaWalletDetailed(opts.adapter, built, connection as Connection, { jito: opts.jito }, opts.extraSigners ?? [])
+    const { signature, route, programs, resend } = await sendViaWalletDetailed(opts.adapter, built, connection as Connection, { jito: opts.jito }, opts.extraSigners ?? [], () => opts.onStatus?.({ state: 'signed' }))
     opts.onStatus?.({ state: 'sent', signature, route })
     let slot: number
     try {
@@ -955,6 +1071,19 @@ export async function runTx(opts: {
         throw e
     }
     return { signature, slot, built, route }
+}
+
+/**
+ * May the transaction of a run that failed with `e` still land? Not before the wallet was handed it (`asked`). Of the
+ * failures after that, two leave it on its way: `unknown` — "sent but not confirmed", a wallet that sends by itself and
+ * answered with an error, an answer the app could not read — and `expired`, which is two endpoints' word on the blockhash
+ * alone (`confirmSignature`): a node that is behind calls a blockhash it has not seen yet "not valid" as well, so whoever
+ * must not send a SECOND transaction beside this one asks again, in a stricter way (the launch form: `earlierLaunches`,
+ * lib/launchMemo.ts). Every other kind says that nothing left the app, or is the chain's own verdict ("landed and
+ * failed"). An error that is none of the kinds is taken for `unknown`.
+ */
+export function mayStillLand(e: unknown, asked: boolean): boolean {
+    return asked && !(e instanceof TxError && e.kind !== 'unknown' && e.kind !== 'expired')
 }
 
 /**

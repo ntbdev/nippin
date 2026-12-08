@@ -7,6 +7,7 @@
 // clicks — the same Uploader, a new Uploader (the next click), a new
 // module state with the tab's storage (a reload) — the pending credit is
 // picked up when it lands, and the id travels uncut.
+import { readFileSync } from 'node:fs'
 import { Keypair } from '@solana/web3.js'
 import bs58 from 'bs58'
 import { Uploader, loadPendingTopUp, savePendingTopUp, TOP_UP_FORGET_MS, type Payer, type PaidQuote, type TopUpChain } from '../lib/arweave.ts'
@@ -156,6 +157,36 @@ console.log('\n5a. THE WALLET RETURNS ANOTHER TRANSFER: refused before the broad
     ok(!r.ok && r.error === 'arweavePaidFailed' && /other than the top-up/.test(String(r.params?.msg)), 'the tampered transfer is refused with its own sentence', !r.ok ? `${r.error}: ${String(r.params?.msg).slice(0, 60)}` : 'ok?!')
     ok(transfers === before.transfers && broadcast.size === before.broadcast, 'nothing was broadcast', `${transfers - before.transfers} transfer(s)`)
     ok(loadPendingTopUp() === null, 'and nothing is remembered (the record is written only after the compare)')
+}
+
+console.log('\n5b. THE WALLET DOES NOT SIGN AND DID NOT DECLINE: said as the wallet\'s failure, not as the service\'s; nothing remembered')
+{
+    // what a wallet adapter puts around whatever its sign step threw (`.error`), and what the mobile protocol does (`.cause`)
+    const wrapped = (inner: unknown, message = 'sign failed') => Object.assign(new Error(message), { name: 'WalletSignTransactionError', error: inner })
+    const caused = (inner: unknown, message = 'sign failed') => Object.assign(new Error(message, { cause: inner }), { name: 'WalletSignTransactionError' })
+    const answering = async (thrown: unknown) => {
+        savePendingTopUp(null)
+        const notSigning: Payer = { ...payer, wallet: { publicKey: wallet.publicKey, signTransaction: async () => { throw thrown } } }
+        const up = new Uploader(notSigning, { factory, quote, chain, waitMs: 10 })
+        const before = transfers
+        const r = await up.upload(data, 'image/png')
+        return { key: r.ok ? 'ok?!' : r.error, params: r.ok ? undefined : r.params, clean: transfers === before && loadPendingTopUp() === null && up.paidLamports === 0 && up.signedTopUps.length === 0 && !up.paid }
+    }
+    const locked = await answering(new Error('the device is locked'))
+    ok(locked.key === 'arweavePaidNotSigned' && locked.params === undefined, 'a sign step that fails is "the wallet did not sign the payment, so nothing was paid" — not "the upload service did not answer" — and carries no raw message', `${locked.key} ${JSON.stringify(locked.params ?? null)}`)
+    ok(locked.clean, '…nothing was sent, nothing is remembered, nothing was paid')
+    const underWrapper = [await answering(wrapped(new Error('The wallet session was closed before connection.'))), await answering(wrapped(undefined, '')), await answering('no wallet answered')]
+    ok(underWrapper.every(a => a.key === 'arweavePaidNotSigned' && a.clean), 'the same under the adapter\'s wrapper, with no message at all, and for a thrown text', underWrapper.map(a => a.key).join(' '))
+    const declines = [
+        await answering(wrapped(Object.assign(new Error('Transaction rejected'), { code: 4001 }), 'Transaction rejected')), await answering(caused(Object.assign(new Error('not signed'), { code: -3 }))),
+        await answering(new Error('Approval Denied')), await answering(wrapped(Object.assign(new Error('x'), { code: 4001 }))),
+    ]
+    ok(declines.every(a => a.key === 'arweavePaidDeclined' && a.clean), 'a decline is read the way every send reads one: a provider\'s code 4001 under the wrapper, the mobile protocol\'s -3 at .cause, "Transaction rejected", "Approval Denied"', declines.map(a => a.key).join(' '))
+    const always = [await answering(new Error('User rejected the request.')), await answering(new Error('The user rejected the request')), await answering(new Error('cancel'))]
+    ok(always.every(a => a.key === 'arweavePaidDeclined' && a.clean), '…and the words this path has always read as a decline still are one', always.map(a => a.key).join(' '))
+    const dict = String(readFileSync(new URL('../lib/i18n.tsx', import.meta.url), 'utf8'))
+    ok(/^    arweavePaidNotSigned: 'The wallet did not sign the payment, so nothing was paid\. Press Launch again; if it happens again, check your wallet\.',$/m.test(dict)
+        && /^    arweavePaidNotSigned: '钱包没有为这笔付款签名，所以没有支付任何费用。请再次点击“发行”；如果再次发生，请检查你的钱包。',$/m.test(dict), 'the sentence stands in both languages, word for word')
 }
 
 console.log('\n6. THE SEND NEVER LEAVES (signed, then the network fails): the record exists, and is forgotten once the chain has never seen it for long enough')

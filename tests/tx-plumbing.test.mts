@@ -476,15 +476,15 @@ console.log(`\n4. THE SIMULATION GUARD (per transaction, one endpoint's word)\n$
     const limitOf = (b: { tx: import('@solana/web3.js').VersionedTransaction }) => Buffer.from(b.tx.message.compiledInstructions[0].data).readUInt32LE(1)
     {
         const bare = await tx.buildTx({ payer, instructions, optional, conn: counting(of({ 1: 'other' })) })
-        t('a failure at a rider that is no program error (a panic, a compute overrun) takes every rider off: the trade goes out bare after one more simulation, the four riders named as left out',
-            bare.instructions.length === 1 && bare.stripped.map(x => x.index).sort().join(',') === '1,2,3,4' && sims === 2 && bare.tx.message.compiledInstructions.length === 2,
+        t('a failure at a rider that is no program error (a panic, a compute overrun) takes every rider off: the trade goes out bare after one more simulation and the finished message\'s own, the four riders named as left out',
+            bare.instructions.length === 1 && bare.stripped.map(x => x.index).sort().join(',') === '1,2,3,4' && sims === 3 && bare.tx.message.compiledInstructions.length === 2,
             `${bare.instructions.length} instruction(s), ${sims} simulations`)
         sims = 0
         const rentShort: Sim = async vt => vt.message.compiledInstructions.length > 2
             ? { value: { err: { InsufficientFundsForRent: { account_index: 0 } }, logs: [], unitsConsumed: 0 } }
             : { value: { err: null, logs: [], unitsConsumed: 5_000 } }
         const lean = await tx.buildTx({ payer, instructions, optional, conn: counting(rentShort) })
-        t('a failure no instruction is named for (the riders\' rent) is tried once without them too, and the trade that fits goes out', lean.instructions.length === 1 && lean.stripped.length === 4 && sims === 2)
+        t('a failure no instruction is named for (the riders\' rent) is tried once without them too, and the trade that fits goes out', lean.instructions.length === 1 && lean.stripped.length === 4 && sims === 3, `${sims} simulations`)
         sims = 0; err = null
         try { await tx.buildTx({ payer, instructions, optional, conn: counting(of({ 0: 'other' })) }) } catch (e) { err = e }
         t('when the trade fails without its riders as well, the FIRST failure is reported and nothing is built',
@@ -495,6 +495,39 @@ console.log(`\n4. THE SIMULATION GUARD (per transaction, one endpoint's word)\n$
         sims = 0; err = null
         try { await tx.buildTx({ payer, instructions: [ix(0)], conn: counting(of({ 0: 'other' })) }) } catch (e) { err = e }
         t('a transaction without riders has nothing to leave out: refused after the one simulation', err instanceof tx.TxError && err.kind === 'simulationFailed' && sims === 1)
+        {
+            // THE FINISHED MESSAGE, ONCE MORE. The guard's simulations run under the whole budget; the last one runs the
+            // message the wallet will be handed, its limit in it.
+            const limitsSeen: number[] = []
+            const watching = (simulate: Sim): Sim => async vt => { limitsSeen.push(Buffer.from(vt.message.compiledInstructions[0].data).readUInt32LE(1)); return simulate(vt) }
+            sims = 0
+            const twice = await tx.buildTx({ payer, instructions, optional, conn: counting(watching(of({}))) })
+            t('a clean build simulates twice: under the whole budget, then the finished message with its own limit in it',
+                sims === 2 && limitsSeen.join(',') === `${tx.MAX_COMPUTE_UNITS},${limitOf(twice)}` && limitOf(twice) === Math.ceil(123_456 * 1.15) + 20_000, limitsSeen.join(','))
+            // clean under the whole budget, out of compute under the limit the transaction carries
+            const underLimit = (fail: unknown): Sim => async vt => Buffer.from(vt.message.compiledInstructions[0].data).readUInt32LE(1) === tx.MAX_COMPUTE_UNITS
+                ? { value: { err: null, logs: [], unitsConsumed: 123_456 } }
+                : { value: { err: fail, logs: ['Program log: boom'], unitsConsumed: 0 } }
+            sims = 0; err = null
+            try { await tx.buildTx({ payer, instructions, optional, conn: counting(underLimit({ InstructionError: [1, 'ProgramFailedToComplete'] })) }) } catch (e) { err = e }
+            t('a finished message that fails its simulation is refused — simulationFailed, the instruction and its program named — and nothing is built',
+                err instanceof tx.TxError && err.kind === 'simulationFailed' && tx.txErrorKey(err) === 'txSimulationFailed' && err.instruction === 0 && err.program === pid.toBase58() && sims === 2, `${sims} simulations`)
+            sims = 0; err = null
+            try { await tx.buildTx({ payer, instructions, optional, conn: counting(underLimit({ InstructionError: [2, { Custom: 7016 }] })) }) } catch (e) { err = e }
+            t('…a rider\'s program error there too: nothing is stripped any more, the transaction stops (the code and the caller\'s own numbering kept)',
+                err instanceof tx.TxError && err.kind === 'simulationFailed' && err.code === 7016 && err.instruction === 1 && sims === 2, `${sims} simulations`)
+            // the numbering after a strip: the recording (1) left out by the guard, the finished message fails at its second instruction — the caller's 2
+            sims = 0; err = null
+            const afterStrip: Sim = async vt => Buffer.from(vt.message.compiledInstructions[0].data).readUInt32LE(1) === tx.MAX_COMPUTE_UNITS
+                ? of({ 1: 7016 })(vt)
+                : { value: { err: { InstructionError: [2, { Custom: 6001 }] }, logs: [], unitsConsumed: 0 } }
+            try { await tx.buildTx({ payer, instructions, optional, conn: counting(afterStrip) }) } catch (e) { err = e }
+            t('…and after a strip the failing instruction is named in the caller\'s numbering', err instanceof tx.TxError && err.kind === 'simulationFailed' && err.code === 6001 && err.instruction === 2 && sims === 3, `${sims} simulations`)
+            sims = 0; err = null
+            const dies: Sim = async vt => { if (Buffer.from(vt.message.compiledInstructions[0].data).readUInt32LE(1) !== tx.MAX_COMPUTE_UNITS) throw new Error('fetch failed'); return { value: { err: null, logs: [], unitsConsumed: 123_456 } } }
+            try { await tx.buildTx({ payer, instructions, optional, conn: counting(dies) }) } catch (e) { err = e }
+            t('…and an endpoint that does not answer that simulation is noEndpoint: nothing is built without it', err instanceof tx.TxError && err.kind === 'noEndpoint' && sims === 2)
+        }
         const silent = await tx.buildTx({ payer, instructions, optional, conn: counting(async () => ({ value: { err: null, logs: [] } })) })
         t('a simulation that names no consumption gets the whole budget, not the floor', limitOf(silent) === tx.MAX_COMPUTE_UNITS && tx.MAX_COMPUTE_UNITS === 1_400_000, `${limitOf(silent)} CU`)
     }
@@ -567,15 +600,30 @@ console.log(`\n5. SENDING THROUGH THE WALLET\n${line()}`)
         await sendViaWallet(standard(['solana:mainnet'], ['solana:signAndSendTransaction']), built, sendRaw) === sig58 && seen.pop()?.chain === 'solana:mainnet')
     t('a sign-only Wallet Standard wallet signs and the app sends the raw transaction',
         await sendViaWallet(standard(['solana:mainnet'], ['solana:signTransaction']), built, sendRaw) === ownSig && seen.map(s => s.via).join(',') === 'sign,raw')
-    t('… with no retries asked of the endpoint and no preflight (the app has simulated it itself)', sendOptions.length === 1 && sendOptions[0].maxRetries === 0 && sendOptions[0].skipPreflight === true, JSON.stringify(sendOptions[0] ?? null))
+    t('… with no retries asked of the endpoint and WITH its preflight (skipPreflight: false, at "confirmed")', sendOptions.length === 1 && sendOptions[0].maxRetries === 0 && sendOptions[0].skipPreflight === false && sendOptions[0].preflightCommitment === 'confirmed', JSON.stringify(sendOptions[0] ?? null))
     seen.length = 0
     let err: unknown = null
     try { await sendViaWallet(standard(['solana:testnet'], ['solana:signAndSendTransaction']), built, sendRaw) } catch (e) { err = e }
     t('an account without the mainnet chain is refused, not sent on another chain', err instanceof tx.TxError && err.kind === 'walletUnsupported')
     const legacySign = { publicKey: payer.publicKey, signTransaction: async <T extends import('@solana/web3.js').VersionedTransaction>(v: T) => { v.sign([payer]); return v } }
     t('a legacy adapter that signs: the app sends, and reports the signature from the bytes, not the endpoint’s answer', await sendViaWallet(legacySign, built, sendRaw) === ownSig)
-    const legacySend = { publicKey: payer.publicKey, sendTransaction: async () => Buffer.from(sig).toString('base64') }
+    const adapterOptions: (Record<string, unknown> | undefined)[] = []
+    const legacySend = { publicKey: payer.publicKey, sendTransaction: async (_v: unknown, _c: unknown, o?: Record<string, unknown>) => { adapterOptions.push(o); return Buffer.from(sig).toString('base64') } }
     t('a legacy adapter that only sends (the mobile adapter): its base64 signature is normalised', await sendViaWallet(legacySend, built, sendRaw) === sig58)
+    t('… and it is handed the connection with the preflight asked for (skipPreflight: false)', adapterOptions.length === 1 && adapterOptions[0]?.skipPreflight === false && adapterOptions[0]?.preflightCommitment === 'confirmed', JSON.stringify(adapterOptions[0] ?? null))
+    {
+        // the wait on a wallet that only signs ends with its answer, before the app checks and sends it
+        const order: string[] = []
+        const watched = { ...fake, sendRawTransaction: async () => { order.push('send'); return sig58 } } as unknown as import('@solana/web3.js').Connection
+        await tx.sendViaWalletDetailed(standard(['solana:mainnet'], ['solana:signTransaction']), built, watched, {}, [], () => order.push('answered'))
+        const signOnlyOrder = order.join(',')
+        order.length = 0
+        await tx.sendViaWalletDetailed(standard(['solana:mainnet'], ['solana:signAndSendTransaction']), built, watched, {}, [], () => order.push('answered'))
+        let refusedAfter: unknown = null; const before = order.length
+        try { await tx.sendViaWalletDetailed({ publicKey: payer.publicKey, signTransaction: async <T extends import('@solana/web3.js').VersionedTransaction>(_v: T) => VersionedTransaction.deserialize(new VersionedTransaction(built.tx.message).serialize()) as unknown as T }, built, watched, {}, [], () => order.push('answered')) } catch (e) { refusedAfter = e }
+        t('a wallet that only signs: the app is told the wallet has answered once, before it sends; a wallet that sends itself gives no such word; an answer the app then refuses was an answer all the same',
+            signOnlyOrder === 'answered,send' && before === 0 && order.join(',') === 'answered' && refusedAfter instanceof tx.TxError && refusedAfter.kind === 'walletFailed', `${signOnlyOrder} | ${order.join(',')}`)
+    }
     err = null
     try { await sendViaWallet({ publicKey: payer.publicKey, signTransaction: async () => { throw new Error('User rejected the request') } }, built, sendRaw) } catch (e) { err = e }
     t('a declined signature is "rejected"', err instanceof tx.TxError && err.kind === 'rejected' && tx.txErrorKey(err) === 'walletRejected')
@@ -673,6 +721,56 @@ console.log(`\n5. SENDING THROUGH THE WALLET\n${line()}`)
                         returns([...ours.instructions.slice(1), price(1)]),
                         returns([...ours.instructions, heap]), returns([...ours.instructions, loaded]), returns([...ours.instructions, priceWithAccount]),
                     ].every(b => says(b) === 'computeBudget'))
+                // A LIMIT OF THE WALLET'S OWN. What Solflare and the OKX extension were seen to return for this app's
+                // transactions on mainnet: Solflare its limit in the place of the app's (1.5 times what its own simulation
+                // used), a price of 100,000 and two guards at the end; OKX its limit there (4 times), its price second.
+                const ownLimit = (units: number) => ComputeBudgetProgram.setComputeUnitLimit({ units })
+                const asSolflare = (units: number, micro: number | bigint = 100_000) => returns([ownLimit(units), ...ours.instructions.slice(1), price(micro), guard([5, 0, 1]), guard([5, 0, 1])])
+                const asOkx = (units: number, micro: number | bigint = 82_164) => returns([ownLimit(units), price(micro), ...ours.instructions.slice(1)])
+                const consumed = built.unitsConsumed
+                const rules = (bytes: Uint8Array, c: number = consumed) => { const e = tx.walletEdits(bytes, built.tx, built.tables, c); return e.ok ? 'ok' : e.what }
+                t('the transaction as Solflare returns it — its own limit in the place of the app\'s, 1.5 times the consumption, its price and two guards at the end — is accepted; as the OKX extension returns it — 4 times, its price second — too',
+                    consumed === 1000 && limit === 50_000 && rules(asSolflare(1500)) === 'ok' && rules(asOkx(4000)) === 'ok', `consumed ${consumed}, the app's limit ${limit}`)
+                t('…a limit with no price beside it, one above the app\'s own and one below it (the app pads small transactions more than 1.5 times): accepted while it covers the consumption',
+                    rules(returns([ownLimit(1500), ...ours.instructions.slice(1)])) === 'ok' && rules(asSolflare(limit * 4)) === 'ok' && rules(asSolflare(limit - 1)) === 'ok')
+                t('the two bounds: exactly the consumption and exactly 1,400,000 are accepted; one unit below the consumption and one above the network\'s most are refused as "computeBudget"',
+                    rules(asSolflare(consumed, 1)) === 'ok' && rules(asSolflare(tx.MAX_COMPUTE_UNITS, 1)) === 'ok' && rules(asSolflare(consumed - 1, 1)) === 'computeBudget' && rules(asSolflare(tx.MAX_COMPUTE_UNITS + 1, 1)) === 'computeBudget')
+                t('…a build whose simulation named no consumption stands for the whole budget: only 1,400,000 itself is accepted',
+                    rules(asSolflare(tx.MAX_COMPUTE_UNITS, 1), tx.MAX_COMPUTE_UNITS) === 'ok' && rules(asSolflare(tx.MAX_COMPUTE_UNITS - 1, 1), tx.MAX_COMPUTE_UNITS) === 'computeBudget')
+                t('ONE limit for one, in its place: a second limit beside the app\'s, two of the wallet\'s, the wallet\'s at the end, a limit that names an account — each refused',
+                    rules(returns([...ours.instructions, ownLimit(1500)])) === 'computeBudget' && rules(returns([ownLimit(1500), ownLimit(1500), ...ours.instructions.slice(1)])) === 'computeBudget'
+                    && rules(returns([...ours.instructions.slice(1), ownLimit(1500)])) === 'ownChanged'
+                    && rules(returns([new TransactionInstruction({ programId: ComputeBudgetProgram.programId, keys: [{ pubkey: payer.publicKey, isSigner: false, isWritable: false }], data: ownLimit(1500).data }), ...ours.instructions.slice(1)])) === 'computeBudget',
+                    `${rules(returns([...ours.instructions, ownLimit(1500)]))} ${rules(returns([ownLimit(1500), ownLimit(1500), ...ours.instructions.slice(1)]))} ${rules(returns([...ours.instructions.slice(1), ownLimit(1500)]))}`)
+                t('…and the rest of the rule stands beside a limit of the wallet\'s: a second price, a heap frame, a transfer added, an instruction of ours dropped, another blockhash',
+                    rules(returns([ownLimit(1500), ...ours.instructions.slice(1), price(1), price(1)])) === 'computeBudget' && rules(returns([ownLimit(1500), ...ours.instructions.slice(1), heap])) === 'computeBudget'
+                    && rules(returns([ownLimit(1500), ...ours.instructions.slice(1), SystemProgram.transfer({ fromPubkey: payer.publicKey, toPubkey: pid, lamports: 1 })])) === 'program' && rules(returns([ownLimit(1500), price(1)])) === 'ownChanged'
+                    && rules((() => { const v = new VersionedTransaction(new TM({ payerKey: ours.payerKey, recentBlockhash: '9zZQQgQhYBdTu2uN7f1tEuvgXEmhvoo3QwGtmHo3CM9y', instructions: [ownLimit(1500), ...ours.instructions.slice(1)] }).compileToV0Message()); v.sign([payer]); return v.serialize() })()) === 'signers')
+                t('a check that is not told the consumption accepts no other limit than the app\'s', says(asSolflare(1500)) === 'computeBudget' && says(asOkx(4000)) === 'computeBudget' && !tx.sameMessage(asOkx(4000), built.tx, built.tables))
+                {
+                    // the cap is on the fee the transaction will PAY: the price times the limit it carries — the wallet's
+                    const theirs = tx.MAX_COMPUTE_UNITS
+                    const atTheirCap = BigInt(tx.MAX_WALLET_PRIORITY_FEE_LAMPORTS) * 1_000_000n / BigInt(theirs)
+                    const overTheirs = tx.walletEdits(asSolflare(theirs, atTheirCap + 1n), built.tx, built.tables, consumed)
+                    t('the fee cap counts the limit the transaction carries: under a limit of 1,400,000 the largest price within 0.01 SOL is accepted and one micro-lamport more refused with the fee it makes — a price that would cost far less under the app\'s own limit',
+                        rules(asSolflare(theirs, atTheirCap)) === 'ok' && !overTheirs.ok && overTheirs.what === 'priorityFee' && overTheirs.lamports === Number(tx.priorityFeeLamports(atTheirCap + 1n, theirs)) && overTheirs.lamports > 10_000_000
+                        && tx.priorityFeeLamports(atTheirCap + 1n, limit) < 1_000_000n && says(asPhantom(0, atTheirCap + 1n)) === 'ok', JSON.stringify(overTheirs))
+                }
+                {
+                    // the send: such a wallet's trade goes out, one whose limit does not cover the consumption does not
+                    const returnsBytes = (bytes: Uint8Array) => ({ publicKey: payer.publicKey, signTransaction: async <T extends import('@solana/web3.js').VersionedTransaction>(_v: T) => VersionedTransaction.deserialize(bytes) as unknown as T })
+                    seen.length = 0
+                    const viaSolflare = await tx.sendViaWalletDetailed(returnsBytes(asSolflare(1500)), built, sendRaw)
+                    const viaOkx = await tx.sendViaWalletDetailed(returnsBytes(asOkx(4000)), built, sendRaw)
+                    t('a wallet that returns the trade with a limit of its own: SENT, the signature the returned bytes\' own, the programs in the wire order',
+                        viaSolflare.signature === (bs58 as { encode(b: Uint8Array): string }).encode(VersionedTransaction.deserialize(asSolflare(1500)).signatures[0]) && viaOkx.route === 'endpoint' && seen.map(x => x.via).join(',') === 'raw,raw'
+                        && viaSolflare.programs?.join(',') === [ComputeBudgetProgram.programId, pid, ComputeBudgetProgram.programId, tx.LIGHTHOUSE_PROGRAM, tx.LIGHTHOUSE_PROGRAM].map(k => k.toBase58()).join(','), viaSolflare.programs?.map(x => x.slice(0, 6)).join(','))
+                    seen.length = 0
+                    let short: unknown = null
+                    try { await tx.sendViaWalletDetailed(returnsBytes(asSolflare(consumed - 1)), built, sendRaw) } catch (e) { short = e }
+                    t('…one whose limit is below what the app\'s simulation consumed: nothing sent, "walletTampered", what differed the compute budget',
+                        short instanceof tx.TxError && short.kind === 'walletTampered' && short.edit?.what === 'computeBudget' && seen.length === 0)
+                }
                 const transfer = SystemProgram.transfer({ fromPubkey: payer.publicKey, toPubkey: pid, lamports: 1 })
                 const added = tx.walletEdits(returns([ours.instructions[0], price(1), ...ours.instructions.slice(1), transfer, guard([5])]), built.tx, built.tables)
                 const memoryWrite = tx.walletEdits(returns([...ours.instructions, guard([0, 7, 0, 0, 0, 0, 0, 0, 0, 0])]), built.tx, built.tables)
@@ -716,6 +814,8 @@ console.log(`\n5. SENDING THROUGH THE WALLET\n${line()}`)
                         typeof (BrowserBuffer.prototype as unknown as Record<string, unknown>).readBigUInt64LE === 'undefined' && typeof (Buffer.prototype as unknown as Record<string, unknown>).readBigUInt64LE === 'function' && BrowserBuffer !== Buffer)
                     t('with that Buffer in place — as in a browser — the transaction as Phantom returns it is accepted, with two guards, three, and none',
                         inBrowser(asPhantom(2)) === 'ok' && inBrowser(asPhantom(3)) === 'ok' && inBrowser(asPhantom(0)) === 'ok', `${inBrowser(asPhantom(2))} ${inBrowser(asPhantom(3))} ${inBrowser(asPhantom(0))}`)
+                    t('…and a limit of the wallet\'s own is read there as in Node: Solflare\'s and OKX\'s shapes accepted, one below the consumption refused',
+                        asInBrowser(() => rules(asSolflare(1500))) === 'ok' && asInBrowser(() => rules(asOkx(4000))) === 'ok' && asInBrowser(() => rules(asSolflare(consumed - 1))) === 'computeBudget')
                     const overThere = asInBrowser(() => tx.walletEdits(asPhantom(2, atCap + 1n), built.tx, built.tables))
                     t('…the cap holds there to the micro-lamport, and each refusal is named as in Node',
                         inBrowser(asPhantom(2, atCap)) === 'ok' && !overThere.ok && overThere.what === 'priorityFee' && overThere.lamports === Number(tx.priorityFeeLamports(atCap + 1n, limit))
@@ -804,6 +904,26 @@ console.log(`\n5. SENDING THROUGH THE WALLET\n${line()}`)
                     handed !== null && (handed as import('@solana/web3.js').VersionedTransaction).signatures.every(sg => sg.every(x => x === 0)) && r.route === 'endpoint'
                     && valid(wire).join(',') === 'true,true' && wire.message.compiledInstructions.length === d.instructions.length + 3 && wire.serialize().length <= tx.TX_SIZE_LIMIT, `${valid(wire).join(',')} ${wire.serialize().length} bytes`)
                 t('…and the programs it reports are the wire\'s: budget, budget, System, Lighthouse, Lighthouse', r.programs?.join(',') === [ComputeBudgetProgram.programId, ComputeBudgetProgram.programId, SystemProgram.programId, tx.LIGHTHOUSE_PROGRAM, tx.LIGHTHOUSE_PROGRAM].map(k => k.toBase58()).join(','))
+            }
+            {
+                // A LAUNCH AS SOLFLARE RETURNS IT: its own limit in the place of the app's, its price and its guards at the end,
+                // the mint's slot still empty.
+                const solflareLaunch = (units: number) => {
+                    const v = new VersionedTransaction(new TM({ payerKey: payer.publicKey, recentBlockhash: d.recentBlockhash, instructions: [ComputeBudgetProgram.setComputeUnitLimit({ units }), ...d.instructions.slice(1), ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 100_000 }), guard, guard] }).compileToV0Message())
+                    v.sign([payer])
+                    return v
+                }
+                const solflare = (units: number) => ({ publicKey: payer.publicKey, signTransaction: async <T extends import('@solana/web3.js').VersionedTransaction>(_v: T) => solflareLaunch(units) as unknown as T })
+                sent = null
+                const r = await tx.sendViaWalletDetailed(solflare(Math.ceil(launch.unitsConsumed * 1.5)), launch, capture, {}, [mint])
+                const wire = VersionedTransaction.deserialize(sent!)
+                t('a launch returned with a limit of the wallet\'s own, its price and two guards is SENT: the mint signed after the wallet over the wallet\'s message, both signatures valid on the wire, the wallet\'s limit in it',
+                    r.route === 'endpoint' && valid(wire).join(',') === 'true,true' && wire.message.compiledInstructions.length === d.instructions.length + 3
+                    && Buffer.from(wire.message.compiledInstructions[0].data).readUInt32LE(1) === Math.ceil(launch.unitsConsumed * 1.5), `${valid(wire).join(',')} limit ${Buffer.from(wire.message.compiledInstructions[0].data).readUInt32LE(1)}`)
+                sent = null
+                let low: unknown = null
+                try { await tx.sendViaWalletDetailed(solflare(launch.unitsConsumed - 1), launch, capture, {}, [mint]) } catch (e) { low = e }
+                t('…and one whose limit does not cover the consumption is refused before the mint signs: nothing on the wire', low instanceof tx.TxError && low.kind === 'walletTampered' && low.edit?.what === 'computeBudget' && sent === null)
             }
             const honestWallet = { publicKey: payer.publicKey, signTransaction: async <T extends import('@solana/web3.js').VersionedTransaction>(v: T) => { v.sign([payer]); return v } }
             sent = null
@@ -1011,6 +1131,27 @@ console.log(`\n5. SENDING THROUGH THE WALLET\n${line()}`)
         const valid = wire ? wire.message.staticAccountKeys.slice(0, wire.message.header.numRequiredSignatures).map((k, i) => ed25519.verify(wire.signatures[i], wire.message.serialize(), k.toBytes())) : []
         t('runTx: the co-signed launch through a guard-appending wallet goes on the wire with BOTH signatures valid over the wallet\'s message (the extra signers handed down)',
             !(launched instanceof tx.TxError) && wire !== null && wire.message.compiledInstructions.length === 3 && valid.join(',') === 'true,true', `${launched instanceof tx.TxError ? launched.kind : 'landed'}; ${valid.join(',')}`)
+        {
+            // the wait on the wallet ends with its answer: `signed` stands between `signing` and `sent` where the wallet only signs — and nowhere where it broadcasts itself
+            landedErr = null
+            const states = async (adapter: import('../lib/tx.ts').AdapterLike) => {
+                const seen: string[] = []
+                await tx.runTx({ adapter, payer: payer.publicKey, instructions: ours, lookupTables: [], onStatus: s => { if (seen[seen.length - 1] !== s.state) seen.push(s.state) } }).catch(e => seen.push(`threw ${(e as { kind?: string }).kind}`))
+                return seen.join(' ')
+            }
+            const signs = await states({ publicKey: payer.publicKey, signTransaction: async <T extends import('@solana/web3.js').VersionedTransaction>(v: T) => { v.sign([payer]); return v } })
+            const sendsItself = await states({ publicKey: payer.publicKey, sendTransaction: async (v: import('@solana/web3.js').VersionedTransaction) => { const c = VersionedTransaction.deserialize(v.serialize()); c.sign([payer]); return tx.signatureOf(c.serialize()) } })
+            t('runTx: a wallet that only signs — building, built, signing, SIGNED (the wallet has answered, the app is sending), sent, confirmed; a wallet that broadcasts itself gives no "signed"',
+                /^building built signing signed sent( pending)* confirmed$/.test(signs) && /^building built signing sent( pending)* confirmed$/.test(sendsItself), `${signs} | ${sendsItself}`)
+            const { afterSilence, WALLET_SILENT_AFTER_MS } = await import('../lib/useTx.ts')
+            const said: boolean[] = [], counted: boolean[] = []
+            const idle = afterSilence(false, v => said.push(v), 20)
+            afterSilence(true, v => said.push(v), 20)?.()   // a wait that ended before its time
+            afterSilence(true, v => counted.push(v), 20)
+            await new Promise(r => setTimeout(r, 90))
+            t('the count behind "Your wallet has not answered yet": nothing while nobody waits and nothing after a wait that ended in time; a wait that lasts is said once its time is over — 60 seconds in the app',
+                idle === undefined && said.join() === 'false,false' && counted.join() === 'false,true' && WALLET_SILENT_AFTER_MS === 60_000, `${said.join()} | ${counted.join()}`)
+        }
         for (const h of ['build.example', 'solana-rpc.publicnode.com', 'solana.api.pocket.network']) script.set(h, healthy)
         for (const id of ['build', 'publicnode', 'pocket']) { const h = rpc.healthOf(id); h.state = 'untested'; h.restUntil = 0 }
     }

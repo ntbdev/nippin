@@ -10,9 +10,9 @@ import { parseAmount, rawToText, MAX_SOL, MAX_TOKEN } from '@/lib/amount'
 import { DEFAULT_SLIPPAGE_BPS, TRADE_SLIPPAGE_OPTIONS_BPS, TOKEN_DECIMALS } from '@/lib/constants'
 import { useTx } from '@/lib/useTx'
 import { useT, useNum, rawTexts } from '@/lib/i18n'
-import { QUOTE_MAX_AGE_MS, quoteFresh, builtWhileFresh } from '@/lib/quoteAge'
+import { quoteClock, quoteFresh, builtWhileFresh } from '@/lib/quoteAge'
 import { burnState, rebateOpen } from '@/lib/burn'
-import { belowShown } from '@/lib/prices'
+import { belowShown, floorShown } from '@/lib/prices'
 import TxStatusLine from './TxStatus'
 
 type AnyQuote = TradeQuote
@@ -108,14 +108,9 @@ export default function BuySell({ found, damm, symbol, alike, unitAlike }: { fou
 
     // A stale quote is not shown: the moment the inputs change it goes.
     useEffect(() => { if (quote && !quoteMatches) setQuote(null) }, [quote, quoteMatches])
-    // …and after QUOTE_MAX_AGE_MS it goes the same way: its minimum is that of the moment it was taken
-    useEffect(() => {
-        if (!quote) return
-        const left = QUOTE_MAX_AGE_MS - (Date.now() - quoteAt)
-        if (left <= 0) { setQuote(null); setExpired(true); return }
-        const id = setTimeout(() => { setQuote(null); setExpired(true) }, left)
-        return () => clearTimeout(id)
-    }, [quote, quoteAt])
+    // …and after QUOTE_MAX_AGE_MS it goes the same way: its minimum is that of the moment it was taken. Not while a
+    // transaction of this box is on its way: the wallet is open over the box then (`quoteClock`)
+    useEffect(() => quoteClock(quote !== null, quoteAt, tx.busy, () => { setQuote(null); setExpired(true) }), [quote, quoteAt, tx.busy])
     useEffect(() => { setExpired(false) }, [amount, sell, slippageBps])
 
     function reset(next?: boolean) {
@@ -162,7 +157,7 @@ export default function BuySell({ found, damm, symbol, alike, unitAlike }: { fou
         const r = await tx.run({
             jito,
             // the amount and the minimum are the quote's own, handed over in lib/handover.ts
-            build: () => builtWhileFresh(() => tradeIxsFor({ found, damm, owner: publicKey, quote, rebate: pot?.open !== false }), () => quoteFresh(quoteAt, Date.now())),
+            build: () => builtWhileFresh(() => tradeIxsFor({ found, damm, owner: publicKey, quote, rebate: pot?.open === true }), () => quoteFresh(quoteAt, Date.now())),
         })
         if (r) {
             forgetVaultAccounts(); setAmount(''); setQuote(null); void loadHeld()
@@ -183,6 +178,8 @@ export default function BuySell({ found, damm, symbol, alike, unitAlike }: { fou
     const leaves = !sell && quote && quoteMatches && (!quote.appFeeRaw.isZero() || jito) ? buyLeaves({ amountRaw: new BN(quote.inputs.raw), appFeeRaw: quote.appFeeRaw, quoteKey: q.key, jito }) : null
     // an amount that is something is never written as nothing
     const least = (v: number, max = 6) => belowShown(v, max) ? `< ${num(10 ** -max, max)}` : num(v, max)
+    // …and a guaranteed minimum is cut to the digits shown, never rounded up (`floorShown`)
+    const atLeast = (v: number, max = 6) => v > 0 && v < 10 ** -max ? `< ${num(10 ** -max, max)}` : num(floorShown(v, max), max)
     // the balance of what the amount is typed in, and what "max" writes: all of the token on a sell, the largest buy that
     // fits with the app's share on a USDC pool, nothing on a SOL pool (no "max" there)
     const heldIn = held ? (sell ? held.token : held.quote) : null
@@ -191,8 +188,8 @@ export default function BuySell({ found, damm, symbol, alike, unitAlike }: { fou
     return (
         <div className="card" data-testid="trade-box">
             <div className="row" style={{ marginBottom: 4 }}>
-                <button className={sell ? 'ghost' : ''} style={{ flex: 1 }} onClick={() => reset(false)} aria-pressed={!sell}>{t('buy')}</button>
-                <button className={sell ? 'sell' : 'ghost'} style={{ flex: 1 }} onClick={() => reset(true)} aria-pressed={sell}>{t('sell')}</button>
+                <button className={sell ? 'ghost' : ''} style={{ flex: 1 }} onClick={() => reset(false)} disabled={tx.busy} aria-pressed={!sell}>{t('buy')}</button>
+                <button className={sell ? 'sell' : 'ghost'} style={{ flex: 1 }} onClick={() => reset(true)} disabled={tx.busy} aria-pressed={sell}>{t('sell')}</button>
             </div>
             {/* the amounts below are named in the token's own ticker: a stranger's "NIPPIN" is said to be one */}
             {alike && <div className="hint warn" data-testid="not-nippin-box">{t('notNippin')}</div>}
@@ -259,12 +256,14 @@ export default function BuySell({ found, damm, symbol, alike, unitAlike }: { fou
                         <>
                             {/* with Jito ticked the tip leaves beside the sell: on a SOL pool both figures are less by it (lib/handover.ts) */}
                             {t('youKeep')} <strong className="mono">{least(lessJitoTip(quote.netOut ?? quote.amountOut, { unit: q.key, jito }))}</strong> {unitOut}
-                            <div className="hint">{t('minKeep', { min: least(lessJitoTip(quote.minNetOut ?? 0, { unit: q.key, jito })), unit: unitOut, slippage: slippageBps / 100 })}</div>
+                            <div className="hint">{t('minKeep', { min: atLeast(lessJitoTip(quote.minNetOut ?? 0, { unit: q.key, jito })), unit: unitOut, slippage: slippageBps / 100 })}</div>
+                            {/* what a sell keeps is said like what a buy takes: the network's own fee and the rent of a new account leave the same wallet */}
+                            <div className="hint" data-testid="sell-less-fees">{t('sellLessFees')}</div>
                         </>
                     ) : (
                         <>
                             {t('youReceive')} <strong className="mono">{least(quote.amountOut)}</strong> {unitOut}
-                            <div className="hint">{t('minGuaranteed', { min: least(Number(quote.minimumAmountOut.toString()) / 10 ** TOKEN_DECIMALS), unit: unitOut, slippage: slippageBps / 100 })}</div>
+                            <div className="hint">{t('minGuaranteed', { min: atLeast(Number(quote.minimumAmountOut.toString()) / 10 ** TOKEN_DECIMALS), unit: unitOut, slippage: slippageBps / 100 })}</div>
                             {leaves && <div className="hint" data-testid="trade-leaves">{leaves.tipLamports === null
                                 ? t('tradeLeavesWallet', { total: rawToText(leaves.totalRaw, q.decimals), unit: q.symbol })
                                 : t('tradeLeavesWalletTip', { total: rawToText(leaves.totalRaw, q.decimals), unit: q.symbol, tip: rawToText(new BN(leaves.tipLamports), 9) })}</div>}
@@ -276,7 +275,7 @@ export default function BuySell({ found, damm, symbol, alike, unitAlike }: { fou
                 </div>
             )}
 
-            <TxStatusLine status={tx.status} doneText={sell ? t('sold') : t('bought')} />
+            <TxStatusLine status={tx.status} doneText={sell ? t('sold') : t('bought')} jitoOffered={!jito} />
 
             <div className="row" style={{ marginTop: 14 }}>
                 {!(quote && quoteMatches)

@@ -725,7 +725,7 @@ try {
             t('the launcher on the copy, one small file (tx-errors.test): passed, and its last line says what was left out of the run — here nothing', l.status === 0 && /1 test file\(s\) passed\./.test(l.out) && /nothing was left out: every check of every file named ran/.test(l.out), `exit ${l.status}`)
             const f = join(COPY, 'tests', 'tx-errors.test.mts'), was = String(readFileSync(f, 'utf8')), cut = was.replace(/^t\('every code 7000/m, 'void (\'every code 7000')
             writeFileSync(f, cut); l = launch()
-            t('…the same file with ONE check taken out (it still exits 0 by itself): the launcher FAILS — "printed 58 checks, 59 are expected", exit 1', cut !== was && l.status === 1 && /tx-errors\.test FAILED: tx-errors\.test printed 58 checks, 59 are expected/.test(l.out) && !/test file\(s\) passed/.test(l.out), `exit ${l.status}`)
+            t('…the same file with ONE check taken out (it still exits 0 by itself): the launcher FAILS — "printed 59 checks, 60 are expected", exit 1', cut !== was && l.status === 1 && /tx-errors\.test FAILED: tx-errors\.test printed 59 checks, 60 are expected/.test(l.out) && !/test file\(s\) passed/.test(l.out), `exit ${l.status}`)
             writeFileSync(f, was)
             // the environment check on the copy, with other figures in its terms: the two outcomes of the fee note
             const dictAt = join(COPY, 'lib', 'i18n.tsx'), dictWas = String(readFileSync(dictAt, 'utf8'))
@@ -1763,7 +1763,7 @@ try {
             type Manifest = { manifest: string; version: string; index: { path: string }; fallback: { id: string }; paths: Record<string, { id: string }> }
             const plan = await import(join(root, 'scripts', 'upload-plan.mjs')) as {
                 keysOf: (files: string[]) => Record<string, string>; manifestOf: (keys: Record<string, string>, ids: Record<string, string | undefined>) => Manifest
-                policyStop: (html: string) => string | null; contentStop: (texts: string[], hash: string) => string | null; topUpLamports: (need: bigint, have: bigint, wincPerSol: string) => number
+                policyStop: (html: string) => string | null; contentStop: (o: { files: string[]; read: (f: string) => string; hash: string }) => string | null; topUpLamports: (need: bigint, have: bigint, wincPerSol: string) => number
                 uploadAll: (o: { turbo: unknown; files: string[]; keys: Record<string, string>; read: (f: string) => Buffer; log: (s: string) => void }) => Promise<{ ids: Record<string, string>; manifest: Manifest; id: string }>
             }
             const files = ['404.html', '_next/static/a.js', 'catalog.html', 'index.html', 'sub/page.html', 'terms.html']
@@ -1804,14 +1804,23 @@ try {
             t('a manifest is never written with a key whose file has no id: refused, the file named', /^no id for catalog\.html$/.test(refused), refused)
             t('an export whose start page carries no Content-Security-Policy is stopped — "the export carries no CSP meta"; with the policy: no stop',
                 plan.policyStop('<html><head><title>x</title></head></html>') === 'the export carries no CSP meta' && plan.policyStop('<meta http-equiv="Content-Security-Policy" content="default-src \'self\'">') === null)
-            t('…an export that carries the source hash nowhere, or names Google Fonts: stopped, each with its sentence; one that has the hash and no such link: no stop',
-                plan.contentStop(['a', 'b'], 'HASH') === 'the export does not carry the source hash (NEXT_PUBLIC_BUILD_HASH)' && plan.contentStop(['a HASH', '@import url(https://fonts.googleapis.com/css2)'], 'HASH') === 'the export references Google Fonts' && plan.contentStop(['x', 'a HASH'], 'HASH') === null)
+            // a toy export: its files by name, and a reader that keeps which of them it was asked for
+            const stopOf = (toy: Record<string, string>) => { const read: string[] = []; return { stop: plan.contentStop({ files: Object.keys(toy), read: (f: string) => { read.push(f); return toy[f] }, hash: 'HASH' }), read } }
+            t('…an export that carries the source hash nowhere, names Google Fonts, or whose style sheet holds a height in dvh without its vh fallback: stopped, each with its sentence; one that has the hash, no such link and its dvh inside @supports only: no stop',
+                stopOf({ 'a.js': 'a', 'b.html': 'b' }).stop === 'the export does not carry the source hash (NEXT_PUBLIC_BUILD_HASH)' && stopOf({ 'a.js': 'a HASH', 'b.css': '@import url(https://fonts.googleapis.com/css2)' }).stop === 'the export references Google Fonts' && stopOf({ 'x.html': 'x', 'a.js': 'a HASH' }).stop === null
+                && stopOf({ 'a.js': 'a HASH', '_next/static/chunks/s.css': '.gate-window{height:max(46dvh,300px)}' }).stop === 'the built style sheet has a height in dvh without its vh fallback: .gate-window{height:max(46dvh,300px)} — a browser without dvh would have no height there'
+                && stopOf({ 'a.js': 'a HASH', '_next/static/chunks/s.css': '.gate-window{height:max(46vh,300px)}@supports (height:100dvh){.gate-window{height:max(46dvh,300px)}}' }).stop === null)
+            const mixed = stopOf({ 'a.js': 'a HASH', 's.css': '.ok{height:1vh}', 'p.html': 'p', 'logo.png': '.x{height:1dvh}', 'f.woff2': 'HASH', 's.css.map': '.y{height:1dvh}', 'SHA256SUMS': 'HASH' })
+            t('…the style sheets alone are read for that: a script or a page that holds the same letters — a library writing "height:100dvh" into a string — stops no build; and of an export\'s files only its scripts, style sheets and pages are read at all',
+                stopOf({ 'a.js': 'a HASH', 'lib.js': 'x.style.cssText=".m{height:100dvh}"', 'p.html': '<style>.p{height:50dvh}</style>' }).stop === null
+                && stopOf({ 'a.js': 'a HASH x.style.cssText=".m{height:100dvh}"', 's.css': '.ok{height:1vh}' }).stop === null
+                && mixed.stop === null && mixed.read.join(' ') === 'a.js s.css p.html' && stopOf({ 'logo.png': 'HASH', 'SHA256SUMS': 'HASH' }).stop === 'the export does not carry the source hash (NEXT_PUBLIC_BUILD_HASH)', mixed.read.join(' '))
             const tops = [plan.topUpLamports(3_000n, 1_000n, '2000'), plan.topUpLamports(1_000_000n, 0n, '1000000'), plan.topUpLamports(1n, 0n, '1000000000'), plan.topUpLamports(10n, 9n, '3')]
             t('a top-up sends the missing credits at the service\'s price and a quarter on top, rounded up: what one SOL buys is missing → 1.25 SOL; one credit at a billion a SOL → 2 lamports',
                 tops.join(' ') === '1250000000 1250000000 2 416666667', tops.join(' '))
             const up = code('scripts/upload-site.mjs')
             t('upload-site.mjs takes all of it from that module and holds no second copy (source): the two stops, the keys, the top-up figure, the upload; the checksum list does not list itself and its price is asked with the files\'',
-                /import \{ SUMS, policyStop, contentStop, keysOf, topUpLamports, uploadAll \} from '\.\/upload-plan\.mjs'/.test(up) && /const stop = policyStop\(built\); if \(stop\) fail\(stop\)/.test(up) && /const stop = contentStop\(texts, src\.hash\); if \(stop\) fail\(stop\)/.test(up) && /const keys = keysOf\(files\)/.test(up)
+                /import \{ SUMS, policyStop, contentStop, keysOf, topUpLamports, uploadAll \} from '\.\/upload-plan\.mjs'/.test(up) && /const stop = policyStop\(built\); if \(stop\) fail\(stop\)/.test(up) && /const stop = contentStop\(\{ files, read: \(f\) => readFileSync\(join\(outDir, f\), 'utf8'\), hash: src\.hash \}\); if \(stop\) fail\(stop\)/.test(up) && !/\(js\|css\|html\)/.test(up) && /const keys = keysOf\(files\)/.test(up)
                 && /const lamports = topUpLamports\(need, have, perSol\.winc\)/.test(up) && /await uploadAll\(\{ turbo, files, keys, read: \(f\) => readFileSync\(join\(outDir, f\)\) \}\)\.catch\(e => fail\(e\.message\)\)/.test(up)
                 && !/fallback: \{|turbo\.upload\(|keys\[\w+\] = /.test(up) && /filter\(f => f !== SUMS && f !== 'manifest\.json'\)/.test(up) && /const sizes = \[\.\.\.files, SUMS\]\.map\(/.test(up))
         }

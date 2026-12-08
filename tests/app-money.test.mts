@@ -173,8 +173,9 @@ console.log(`\n3. A QUOTE AGES\n${line()}`)
     t('a clock that ran backwards makes it stale', !quoteFresh(1_000, 999))
     for (const f of ['components/BuySell.tsx', 'components/NippinSwap.tsx']) {
         const c = code(f)
-        t(`${f}: the quote is stamped when it is taken, dropped by a timer, and refused in go() when it is old`,
-            /setQuote\(r\); setQuoteAt\(Date\.now\(\)\)/.test(c) && /setTimeout\(\(\) => \{ setQuote\(null\); setExpired\(true\) \}, left\)/.test(c) && /if \(!quoteFresh\(quoteAt, Date\.now\(\)\)\) \{ setQuote\(null\); setExpired\(true\); return \}/.test(c))
+        // the clock itself — what it drops, when, and that it stands still while a transaction of the box is on its way — is run in app-surface.test
+        t(`${f}: the quote is stamped when it is taken, dropped by its clock, and refused in go() when it is old — and called old nowhere else`,
+            /setQuote\(r\); setQuoteAt\(Date\.now\(\)\)/.test(c) && /useEffect\(\(\) => quoteClock\(quote !== null, quoteAt, tx\.busy, \(\) => \{ setQuote\(null\); setExpired\(true\) \}\), \[quote, quoteAt, tx\.busy\]\)/.test(c) && (c.match(/setExpired\(true\)/g) ?? []).length === 2 && /if \(!quoteFresh\(quoteAt, Date\.now\(\)\)\) \{ setQuote\(null\); setExpired\(true\); return \}/.test(c))
     }
 }
 

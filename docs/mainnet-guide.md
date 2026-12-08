@@ -277,17 +277,23 @@ this version is only a wrapper around it.
 
 ```bash
 cd ~/nippin
-npm ci --ignore-scripts
+npx -y npm@10.9.9 ci --ignore-scripts
 (cd ops && npm ci --ignore-scripts)
 npm run install-check
 ```
 
 (`npm ci` installs exactly what `package-lock.json` records;
-`--ignore-scripts` runs no package's install script. The second line
-installs the packages of `ops/` — the multisig check, the name check and
-the IDL tool have their own — and `npm test` below runs two of those
-scripts: without them the gate stops red in the launch-script test,
-which then names the line to run.)
+`--ignore-scripts` runs no package's install script. The lock file is
+installed with npm 10: npm 11.2 and later refuse it (`npm ci` ends in
+"lock file's react@19.2.0 does not satisfy react@19.3.1"), and the Node
+of today brings npm 11. The command prints a block of
+`npm warn ERESOLVE overriding peer dependency` lines — react-native,
+which the wallet adapter brings along, asks for a newer React than the
+lock records — and installs what the lock records: the warning changes
+nothing. The second line installs the packages of `ops/` — the multisig
+check, the name check and the IDL tool have their own — and `npm test`
+below runs two of those scripts: without them the gate stops red in the
+launch-script test, which then names the line to run.)
 
 The last line must read **`FULLY INSTALLED`**. If it does not, the output
 says exactly what is missing; do not continue until it passes. (On a fresh
@@ -411,7 +417,7 @@ yours, and it passes — so compare the lines themselves with your two
 keypairs:
 
 ```bash
-grep -n "declare_id!" burn-program/programs/nippin-burn/src/lib.rs burn-program/programs/nippin-registry/src/lib.rs
+grep -n 'declare_id!' burn-program/programs/nippin-burn/src/lib.rs burn-program/programs/nippin-registry/src/lib.rs
 grep -n "^nippin_" burn-program/Anchor.toml
 solana-keygen pubkey ~/nippin-burn-mainnet.json
 solana-keygen pubkey ~/nippin-registry-mainnet.json
@@ -1053,7 +1059,8 @@ In full in `README.md` under "Not done". The short version:
    funded, the helper wallet made and funded, the fee
    wallet funded and its two token accounts created
 1. Install tools                                      Part 1
-2. npm ci --ignore-scripts (the project and ops/),    Part 2
+2. npx -y npm@10.9.9 ci --ignore-scripts (the         Part 2
+   project), npm ci --ignore-scripts (ops/),
    install-check → FULLY
 3. The local rehearsal, twice if you like             rehearsal/README.md
 4. Generate the two program keypairs → ids            checklist 2

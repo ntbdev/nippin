@@ -326,7 +326,7 @@ export async function dammSwapIxs(opts: {
     sell: boolean
     minimumAmountOut: BN
     referral: PublicKey | null
-    /** False: the rebate is known to be closed — the reward and the trader's NIPPIN account stay out. */
+    /** False: the reward and the trader's NIPPIN account stay out — what the trade box passes unless its light is known to be green (`tradeIxsFor`, lib/handover.ts). */
     rebate?: boolean
 }): Promise<RideAlong> {
     const { found, damm } = opts
@@ -364,8 +364,9 @@ export async function dammSwapIxs(opts: {
     const record = recordPriceIx()
     if (record) { optional.push({ index: instructions.length, kind: 'record' }); instructions.push(record) }
     // The rebate out of the pot: the program reads the token's DBC pool (migrated) and derives this DAMM pool from its
-    // mints to know the swap is one of ours. Not while the rebate is known to be closed — the reward would pay nothing
-    // and the account's rent would be paid for it.
+    // mints to know the swap is one of ours. Not where the caller keeps it out (`rebate: false` — the trade box, unless
+    // its light is known to be green): with the rebate closed the reward would pay nothing and the account's rent would
+    // be paid for it.
     if (opts.rebate !== false) {
         const reward = rewardRide(opts.owner, instructions.length, found.address)
         instructions.push(...reward.instructions); optional.push(...reward.optional)

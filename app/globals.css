@@ -79,6 +79,11 @@ body {
     -webkit-font-smoothing: antialiased;
 }
 
+/* The one line a browser too old for the app's scripts shows (lib/tooOld.ts). It is in every page, hidden: `display`
+   is set for the hidden state only, so nothing here can show it. */
+.too-old { max-width: 560px; margin: 64px auto 0; padding: 0 16px; text-align: center; }
+.too-old[hidden] { display: none; }
+
 a { color: inherit; text-decoration: none; }
 main a:not(.tok):not(.mono), footer a { color: var(--accent); font-weight: 700; }
 main a:not(.tok):hover, footer a:hover { text-decoration: underline; }
@@ -165,6 +170,8 @@ h1 {
     paint-order: stroke fill;
     text-shadow: var(--h1-drop);
 }
+/* the ticker beside a token's name is set in the muted colour and carries neither the title's dark outline nor its hard drop: around muted letters they would leave it unreadable */
+h1 .muted { -webkit-text-stroke: 0; text-shadow: none; }
 h2 { font-size: 22px; margin: 0 0 14px; color: var(--h2); }
 .sub { color: var(--muted); margin: 0 0 24px; }
 
@@ -320,9 +327,21 @@ html.lobby footer > a:hover, html.lobby footer .verify-link:hover { color: #fff;
 /* the opened Verify card scrolls inside the window's height */
 html.lobby footer .verify .card {
     color: var(--text); text-shadow: none;
-    max-height: calc(100vh - 150px); max-height: calc(100dvh - 150px); overflow-y: auto; overscroll-behavior: contain;
+    max-height: calc(100vh - 150px); overflow-y: auto; overscroll-behavior: contain;
 }
+@supports (height: 100dvh) { html.lobby footer .verify .card { max-height: calc(100dvh - 150px); } }   /* `dvh` inside @supports: the note at the gate's rules */
 body { position: relative; }
+
+/* The sentence under the wallet window's list (components/Providers.tsx, WalletWindowHint): on a phone or a tablet —
+   where the pointer is a finger and nothing hovers — and nowhere else. The window's box is a column; `order` keeps the
+   sentence last in it, whatever the adapter draws into the box after it. */
+.wallet-window-hint {
+    display: none; order: 99; width: 100%; box-sizing: border-box; margin: 0; padding: 0 24px 24px;
+    font-size: 14px; line-height: 1.4; text-align: center; color: rgba(255, 255, 255, 0.8);
+}
+@media (hover: none) and (pointer: coarse) {
+    .wallet-window-hint { display: block; }
+}
 
 /* The wallet-adapter button in our clothes */
 .wallet-adapter-button {
@@ -356,7 +375,11 @@ main, footer { overflow-wrap: anywhere; }
    also beside the trade buttons for the rebate (green = the next trade gets its rebate, red = none:
    the pot is empty or the hour's reference is not ready). */
 .lamp { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; color: var(--muted); white-space: nowrap; }
-.sub .lamp { font-size: inherit; color: inherit; }   /* the burn's state line keeps its own type */
+/* the burn's state line keeps its own type, and takes the lines its sentence needs: in one line it is wider than a phone.
+   The dot stands in the middle of the FIRST line — half of what a line (1.5em) is taller than the dot (14px): where
+   `center` put it while the sentence was one line, to the quarter pixel */
+.sub .lamp { font-size: inherit; color: inherit; white-space: normal; align-items: flex-start; }
+.sub .lamp i { margin-top: calc((1.5em - 14px) / 2); }
 /* the trade box's light may take two lines: with the share of the price in it the one line is wider than a narrow phone */
 .lamp[data-testid="pot-lamp"] { white-space: normal; align-items: flex-start; }
 .lamp[data-testid="pot-lamp"] i { flex: 0 0 auto; margin-top: 2px; }
@@ -397,9 +420,10 @@ main nav a.door:hover { text-decoration: none; }
    two lines lie on its grass */
 .field {
     position: relative; overflow: hidden;
-    width: 100%; height: max(100vh, 56.25vw); height: max(100dvh, 56.25vw); margin: 0;   /* 16:9 of the width, or the window's height when that is more */
+    width: 100%; height: max(100vh, 56.25vw); margin: 0;   /* 16:9 of the width, or the window's height when that is more */
     background: #2f7d36;
 }
+@supports (height: 100dvh) { .field { height: max(100dvh, 56.25vw); } }   /* `dvh` inside @supports: the note at the gate's rules */
 .field-picture { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
 .doors { position: absolute; inset: 0; }
 .door { position: absolute; }
@@ -522,7 +546,6 @@ main .catalog-table td.name a { color: var(--text); }
     /* …but never so low that the terms have no room: at least head + six lines + foot, and never more than the window
        itself */
     max-height: min(max(min(32vh, 300px), 250px), calc(100vh - 20px));
-    max-height: min(max(min(32vh, 300px), 250px), calc(100dvh - 20px));
     display: flex; flex-direction: column;
     background: #fff;
     color: #1c1c1e;
@@ -531,6 +554,15 @@ main .catalog-table td.name a { color: var(--text); }
     box-shadow: 0 18px 50px rgba(0, 0, 0, .6);
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
     font-weight: 400;
+}
+/* The heights that follow the window — the gate's here and in the two phone blocks below, the lobby picture's, the
+   opened Verify card's — are written in `vh`, and in `dvh` (the height that follows a phone's address bar) inside
+   `@supports`. A browser without `dvh` keeps the `vh` rule. (Two declarations in one rule, `vh` first, do not survive
+   the build: its minifier keeps the last one, and a browser that cannot read that one has no height there at all — the
+   terms then cover the page and cannot be scrolled, the lobby's picture is gone. The build stops on a `dvh` outside
+   `@supports`: scripts/upload-plan.mjs, `contentStop`.) */
+@supports (height: 100dvh) {
+    .gate-window { max-height: min(max(min(32vh, 300px), 250px), calc(100dvh - 20px)); }
 }
 .gate-head {
     display: flex; align-items: center; justify-content: space-between; gap: 12px;
@@ -681,7 +713,8 @@ main .catalog-table td.name a { color: var(--text); }
     /* On a phone the window is a window too: not the full width, the
        text small. */
     .gate { padding: 12px; }
-    .gate-window { width: 86vw; max-width: 340px; max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); }
+    .gate-window { width: 86vw; max-width: 340px; max-height: calc(100vh - 24px); }
+    @supports (height: 100dvh) { .gate-window { max-height: calc(100dvh - 24px); } }
     .gate-head { padding: 6px 9px; gap: 8px; }
     .gate-head h1 { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .gate-head button { white-space: nowrap; padding: 2px 6px; font-size: 10px; }
@@ -697,7 +730,11 @@ main .catalog-table td.name a { color: var(--text); }
 @media (max-width: 640px) and (min-height: 560px) {
     .gate { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 14px; }
     /* the logo gives way before the terms do */
-    .gate-logo { position: static; transform: none; width: min(84vw, 380px); max-height: 40vh; max-height: 40dvh; object-fit: contain; margin: 0 auto 6px; flex: 0 1 auto; min-height: 0; }
+    .gate-logo { position: static; transform: none; width: min(84vw, 380px); max-height: 40vh; object-fit: contain; margin: 0 auto 6px; flex: 0 1 auto; min-height: 0; }
     /* …and higher: 46% of the height, at least 300 px; the logo above it still gives way first and stays in view */
-    .gate-window { max-height: none; flex: 0 0 auto; min-height: 0; height: max(46vh, 300px); height: max(46dvh, 300px); }
+    .gate-window { max-height: none; flex: 0 0 auto; min-height: 0; height: max(46vh, 300px); }
+    @supports (height: 100dvh) {
+        .gate-logo { max-height: 40dvh; }
+        .gate-window { height: max(46dvh, 300px); }
+    }
 }

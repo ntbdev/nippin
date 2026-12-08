@@ -17,10 +17,61 @@ const contentType = (f) => f === SUMS ? 'text/plain; charset=utf-8' : TYPES[extn
 
 /** Why the built start page must not go out, or null: it carries no Content-Security-Policy. */
 export const policyStop = (indexHtml) => String(indexHtml).includes('Content-Security-Policy') ? null : 'the export carries no CSP meta'
-/** Why the built scripts, styles and pages must not go out, or null: the source hash is in none of them, or one names Google Fonts. */
-export const contentStop = (texts, hash) =>
-    !texts.some(t => t.includes(hash)) ? 'the export does not carry the source hash (NEXT_PUBLIC_BUILD_HASH)'
-        : texts.some(t => /fonts\.googleapis\.com|fonts\.gstatic\.com/.test(t)) ? 'the export references Google Fonts' : null
+/**
+ * The rule of a built style sheet that holds a length in `dvh` outside `@supports (height:100dvh)`, or null. The source
+ * writes such a length in `vh` and repeats it in `dvh` inside `@supports` (app/globals.css, the note at the gate's
+ * rules); a `dvh` that stands outside has lost its `vh` fallback — to the minifier, which keeps the last of two
+ * declarations in one rule — and a browser without `dvh` has no height there. A length counts where it stands in a rule:
+ * the brace before it opens a block and the brace after it closes one. One walk through the sheet, no pattern that looks
+ * back: a long text costs no more than its length.
+ */
+export function dvhWithoutFallback(text) {
+    const css = String(text)
+    if (!css.includes('dvh')) return null
+    const open = /@supports\s*\(\s*height\s*:\s*100dvh\s*\)\s*\{/g
+    // the sheet without its `@supports (height:100dvh)` blocks, each taken out with its braces balanced
+    let outside = '', from = 0
+    for (let m = open.exec(css); m; m = open.exec(css)) {
+        let depth = 1, i = open.lastIndex
+        for (; i < css.length && depth > 0; i++) { if (css[i] === '{') depth++; else if (css[i] === '}') depth-- }
+        outside += css.slice(from, m.index)
+        from = open.lastIndex = i
+    }
+    outside += css.slice(from)
+    // what is left must hold no length in dvh inside a rule: the first rule that does is named, selector and all
+    const length = /\d(?:\.\d+)?dvh\b/g
+    let opened = -1, closed = -1, at = 0   // the last `{` and the last `}` before the place the walk has reached
+    let end = -1                           // the first brace at or after it — looked for once per stretch, never twice over the same text
+    for (let m = length.exec(outside); m; m = length.exec(outside)) {
+        for (; at < m.index; at++) { if (outside[at] === '{') opened = at; else if (outside[at] === '}') closed = at }
+        if (opened <= closed) continue                                   // not inside a block: a selector, a condition
+        if (end < m.index) { end = m.index; while (end < outside.length && outside[end] !== '{' && outside[end] !== '}') end++ }
+        if (outside[end] !== '}') continue                               // the brace after it opens another block, or there is none
+        // the rule begins after the brace before its selector — the last `{` or `}` in front of the one that opened it
+        let start = opened - 1
+        while (start >= 0 && outside[start] !== '{' && outside[start] !== '}') start--
+        return outside.slice(start + 1, end + 1).trim().slice(0, 160)
+    }
+    return null
+}
+/** The files of an export whose text is read before it goes out: its scripts, its style sheets, its pages. */
+const isText = (f) => /\.(js|css|html)$/.test(f)
+/**
+ * Why the built scripts, styles and pages must not go out, or null: the source hash is in none of them, one names Google
+ * Fonts, or a style sheet — a file whose name ends in `.css`, and no other: a script may hold the same letters in a
+ * string — holds a height in `dvh` without its `vh` fallback. `files` are the export's file names and `read(name)`
+ * answers a file's text; it is asked for the scripts, the style sheets and the pages, and for nothing else.
+ */
+export function contentStop({ files, read, hash }) {
+    const texts = files.filter(isText).map(name => ({ name, text: String(read(name)) }))
+    if (!texts.some(t => t.text.includes(hash))) return 'the export does not carry the source hash (NEXT_PUBLIC_BUILD_HASH)'
+    if (texts.some(t => /fonts\.googleapis\.com|fonts\.gstatic\.com/.test(t.text))) return 'the export references Google Fonts'
+    for (const t of texts) {
+        const rule = t.name.endsWith('.css') ? dvhWithoutFallback(t.text) : null
+        if (rule !== null) return `the built style sheet has a height in dvh without its vh fallback: ${rule} — a browser without dvh would have no height there`
+    }
+    return null
+}
 
 /**
  * The manifest's keys, each with the file it names: every file under its own name, a page of the first level also without

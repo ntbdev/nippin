@@ -10,9 +10,11 @@
  */
 
 type Rpc = { method: string; params: unknown[]; id: number }
-type Answer = { status?: number; result?: unknown; error?: { code: number; message: string }; html?: string } | 'network'
+type Answer = { status?: number; result?: unknown; error?: { code: number; message: string; data?: unknown }; html?: string } | 'network' | 'hang'
 const script = new Map<string, (rpc: Rpc) => Answer | Promise<Answer>>()
-const calls: { host: string; method: string; keys: number; arg: string; before: string }[] = []
+const calls: { host: string; method: string; keys: number; arg: string; before: string; skip: unknown; cfg: string }[] = []
+/** What a `sendTransaction` was asked with beside the bytes — its second parameter, the keys in order of their names. */
+const sendConfig = (rpc: Rpc): string => rpc.method === 'sendTransaction' ? JSON.stringify(Object.entries((rpc.params?.[1] ?? {}) as Record<string, unknown>).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) : ''
 const HOST = { build: 'build.example', publicnode: 'solana-rpc.publicnode.com', pocket: 'solana.api.pocket.network', vibe: 'public.rpc.solanavibestation.com' }
 globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : (input as Request).url
@@ -20,9 +22,11 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const handler = script.get(host)
     if (!handler) throw new TypeError(`Failed to fetch (no handler for ${host}: this test asks no real endpoint)`)
     const one = JSON.parse(String(init?.body ?? '{}')) as Rpc
-    calls.push({ host, method: one.method, keys: one.method === 'getMultipleAccounts' ? (one.params[0] as unknown[]).length : 0, arg: typeof one.params?.[0] === 'string' ? one.params[0] as string : '', before: String((one.params?.[1] as { before?: string } | undefined)?.before ?? '') })
+    calls.push({ host, method: one.method, keys: one.method === 'getMultipleAccounts' ? (one.params[0] as unknown[]).length : 0, arg: typeof one.params?.[0] === 'string' ? one.params[0] as string : '', before: String((one.params?.[1] as { before?: string } | undefined)?.before ?? ''), skip: (one.params?.[1] as { skipPreflight?: unknown } | undefined)?.skipPreflight, cfg: sendConfig(one) })
     const a = await handler(one)
     if (a === 'network') throw new TypeError('Failed to fetch')
+    // no answer at all: the request ends when its own signal does (the caller's timeout), as a browser's fetch does
+    if (a === 'hang') return new Promise<Response>((_, reject) => { const sig = init?.signal; if (!sig) return; const end = () => reject(sig.reason ?? new DOMException('aborted', 'AbortError')); if (sig.aborted) end(); else sig.addEventListener('abort', end, { once: true }) })
     const status = a.status ?? 200
     if (a.html !== undefined) return new Response(a.html, { status, headers: { 'content-type': 'text/html' } })
     const payload = a.error ? { jsonrpc: '2.0', id: one.id, error: a.error } : { jsonrpc: '2.0', id: one.id, result: a.result }
@@ -533,7 +537,8 @@ try {
         t('the first endpoint gives NO ANSWER (it may hold the bytes) and the others refuse: NOT "nothing was sent" — the transaction goes on to its confirmation with its signature',
             b.route === 'unacknowledged' && typeof b.signature === 'string' && b.kind === null, `${b.route ?? b.kind} | ${route()}`)
         t('…and each endpoint was asked itself, in the order of the list (the silent one was not hidden behind the next one\'s answer)', route() === 'publicnode → pocket → vibestation', route())
-        for (const [what, first] of [['a 503', { status: 503, html: 'bad gateway' }], ['a 504', { status: 504, html: 'timeout' }], ['a 429', { status: 429, html: 'slow down' }]] as [string, Answer][]) {
+        for (const [what, first] of [['a 503', { status: 503, html: 'bad gateway' }], ['a 504', { status: 504, html: 'timeout' }], ['a 429', { status: 429, html: 'slow down' }],
+            ['a body with neither a result nor an error', {}], ['a result that is no string', { result: 12345 }]] as [string, Answer][]) {
             set(first, REFUSE, REFUSE)
             const r = await send()
             t(`…the same when the first endpoint answers ${what} — no word about the transaction`, r.route === 'unacknowledged', `${r.route ?? r.kind}`)
@@ -551,6 +556,213 @@ try {
         for (const x of rpc.allEndpoints()) rpc.healthOf(x.id).state = 'blocked'
         const g = await send()
         t('no endpoint may be asked at all (every one refuses this page): "no RPC endpoint answers, nothing was sent" — the signed bytes never left the app', g.kind === 'noEndpoint' && route() === '', `${g.route ?? g.kind} | ${route()}`)
+        script.set(HOST.publicnode, node(10, TEN)); script.set(HOST.pocket, node(50, FIFTY)); script.set(HOST.vibe, node(2, TWO)); fresh()
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    section('7b. THE FIRST SEND IN EVERY COMBINATION: JITO AND THREE ENDPOINTS, EACH TAKING THE BYTES, REFUSING THEM OR SAYING NOTHING')
+    {
+        const { TransactionInstruction, VersionedTransaction } = await import('@solana/web3.js')
+        const bs58 = (await import('bs58')).default
+        const tx = await import('../lib/tx.ts')
+        const payer = Keypair.generate()
+        const fakeConn = { getLatestBlockhash: async () => ({ blockhash: 'EkSnNWid2cvwEVnVx9aBqawnmiCNiDgp3gUdkDPTKN1N', lastValidBlockHeight: 1_000 }), simulateTransaction: async () => ({ value: { err: null, logs: [], unitsConsumed: 1000 } }) } as never
+        const built = await tx.buildTx({ payer: payer.publicKey, instructions: [new TransactionInstruction({ programId: new PublicKey('8SmhR5MDWx6UCURDSDwHtrFUfUdB5BpfDpLyQf29QW6z'), keys: [], data: Buffer.from([1]) })], conn: fakeConn })
+        const signer = { publicKey: payer.publicKey, signTransaction: async (v: InstanceType<typeof VersionedTransaction>) => { const c = VersionedTransaction.deserialize(v.serialize()); c.sign([payer]); return c } }
+        const JITO = 'mainnet.block-engine.jito.wtf'
+        const IDS = ['publicnode', 'pocket', 'vibestation'] as const
+        const HOSTS = [HOST.publicnode, HOST.pocket, HOST.vibe]
+        const SIG = bs58.encode(new Uint8Array(64).fill(7))
+        const NAME7: Record<string, string> = { [HOST.publicnode]: 'publicnode', [HOST.pocket]: 'pocket', [HOST.vibe]: 'vibestation', [JITO]: 'jito' }
+        type Says = 'take' | 'refuse' | 'silent' | 'skip' | 'none'
+        // what an endpoint can do with the bytes, and what that says about them: `take` — they are out; `refuse` — the node
+        // answered that it did not take them (the three codes); `silent` — no word about them; `skip` — it is not asked
+        const NODE: Record<string, { a: Answer | 'take' | 'rest'; says: Says }> = {
+            take: { a: 'take', says: 'take' },
+            already: { a: { error: { code: -32002, message: 'Transaction simulation failed: This transaction has already been processed', data: { err: 'AlreadyProcessed', logs: [] } } }, says: 'silent' },   // out by another hand: no word about THIS send, and no refusal
+            pre: { a: { error: { code: -32002, message: 'Transaction simulation failed: Blockhash not found', data: { err: 'BlockhashNotFound', logs: [] } } }, says: 'refuse' },
+            sig: { a: { error: { code: -32003, message: 'Transaction signature verification failure' } }, says: 'refuse' },
+            params: { a: { error: { code: -32602, message: 'invalid transaction: Transaction failed to sanitize accounts offsets correctly' } }, says: 'refuse' },
+            behind: { a: { error: { code: -32005, message: 'Node is behind by 180 slots' } }, says: 'silent' },
+            network: { a: 'network', says: 'silent' },
+            http503: { a: { status: 503, html: 'bad gateway' }, says: 'silent' },
+            rest: { a: 'rest', says: 'skip' },
+        }
+        const BLOCK: Record<string, { a: Answer | 'take' | null; says: Says }> = {
+            none: { a: null, says: 'none' },
+            take: { a: 'take', says: 'take' },
+            http429: { a: { status: 429, error: { code: -32097, message: 'Rate limit exceeded. Limit: 1 per second for txn requests' } }, says: 'refuse' },
+            http400: { a: { status: 400, html: 'bad request' }, says: 'refuse' },
+            params: { a: { error: { code: -32602, message: 'Invalid params' } }, says: 'refuse' },
+            inner: { a: { error: { code: -32603, message: 'Internal error' } }, says: 'silent' },
+            http500: { a: { status: 500, html: 'oops' }, says: 'silent' },
+            network: { a: 'network', says: 'silent' },
+            unreadable: { a: { html: '<html>ok</html>' }, says: 'silent' },
+        }
+        const onSend = (a: Answer | 'take') => (r: Rpc): Answer | null => r.method === 'sendTransaction' ? (a === 'take' ? { result: SIG } : a) : null
+        const arrange = (j: string, e: string[]) => {
+            HOSTS.forEach((h, i) => script.set(h, node(50, FIFTY, 100, onSend(NODE[e[i]].a === 'rest' ? 'take' : NODE[e[i]].a as Answer | 'take'))))
+            const b = BLOCK[j].a
+            if (b === null) script.delete(JITO); else script.set(JITO, r => onSend(b)(r) ?? { result: null })
+            fresh()
+            IDS.forEach((id, i) => { if (NODE[e[i]].a === 'rest') { const h = rpc.healthOf(id); h.state = 'down'; h.restUntil = Date.now() + 600_000 } })
+        }
+        type Out = { route: string | null; kind: string | null; resend?: () => Promise<unknown> }
+        const send = async (j: string): Promise<Out> => {
+            try { const r = await tx.sendViaWalletDetailed(signer as never, built, undefined, { jito: j !== 'none' }); return { route: r.route, kind: null, resend: r.resend } }
+            catch (err) { return { route: null, kind: (err as { kind?: string }).kind ?? String(err) } }
+        }
+        const sent = () => calls.filter(c => c.method === 'sendTransaction')
+        // what a send is asked with beside the bytes: the app's first send and a repeat after a refusal ask the node's preflight
+        // at `confirmed`, a plain repeat skips it, nobody is asked to retry, and Jito is told the encoding alone
+        const WITH_PREFLIGHT = JSON.stringify([['encoding', 'base64'], ['maxRetries', 0], ['preflightCommitment', 'confirmed']])
+        const WITHOUT_PREFLIGHT = JSON.stringify([['encoding', 'base64'], ['maxRetries', 0], ['preflightCommitment', 'processed'], ['skipPreflight', true]])
+        const TO_JITO = JSON.stringify([['encoding', 'base64']])
+        // the outcome by the rule alone, not by the code: who is asked, what the app may say, how the repeats go out
+        const rule = (j: string, e: string[]) => {
+            const js = BLOCK[j].says
+            if (js === 'take') return { out: 'jito', asked: [] as string[], preflightOnRepeats: null as boolean | null }
+            const asked: string[] = []
+            let refused = false, silent = js === 'silent'
+            for (let i = 0; i < 3; i++) {
+                const says = NODE[e[i]].says
+                if (says === 'skip') continue
+                asked.push(HOSTS[i])
+                if (says === 'take') return { out: js === 'none' ? 'endpoint' : 'jito-fallback', asked, preflightOnRepeats: refused }
+                if (says === 'refuse') refused = true; else silent = true
+            }
+            if (silent) return { out: 'unacknowledged', asked, preflightOnRepeats: refused }
+            return { out: refused ? 'sendRefused' : 'noEndpoint', asked, preflightOnRepeats: null }
+        }
+        const bad = { outcome: [] as string[], asked: [] as string[], first: [] as string[], nothingSent: [] as string[], repeats: [] as string[], rests: [] as string[] }
+        // which of the endpoints a send was put to gave an ANSWER — a result, a refusal, or any other JSON-RPC error — and which none
+        const ANSWERS = new Set(['take', 'already', 'pre', 'sig', 'params', 'behind'])
+        const endpointOf = (id: string) => rpc.allEndpoints().find(x => x.id === id)!
+        const tally: Record<string, number> = {}
+        let cases = 0
+        const names = Object.keys(NODE)
+        for (const j of Object.keys(BLOCK)) for (const a of names) for (const b of names) for (const c of names) {
+            const e = [a, b, c], label = `${j} | ${e.join(' ')}`
+            cases++
+            arrange(j, e)
+            const out = await send(j)
+            const first = sent()
+            const want = rule(j, e)
+            const got = out.route ?? out.kind ?? '?'
+            tally[got] = (tally[got] ?? 0) + 1
+            if (got !== want.out) bad.outcome.push(`${label}: ${got}, the rule says ${want.out}`)
+            // Jito first when it is asked for, then the endpoints in the list's order, each once, up to the one that takes the bytes
+            const wantAsked = [...(j === 'none' ? [] : [JITO]), ...want.asked]
+            if (first.map(x => x.host).join(' ') !== wantAsked.join(' ')) bad.asked.push(`${label}: asked ${first.map(x => NAME7[x.host] ?? x.host).join(' → ') || 'nobody'}`)
+            // every first send to an endpoint asks for the node's preflight
+            if (first.some(x => x.cfg !== (x.host === JITO ? TO_JITO : WITH_PREFLIGHT))) bad.first.push(label)
+            // THE RULE: "nothing was sent" — a refusal, or no endpoint — only when nobody who was handed the bytes took them or was silent
+            const handed = [...(j === 'none' ? [] : [BLOCK[j].says]), ...e.map(x => NODE[x].says).filter((x, i) => first.some(f => f.host === HOSTS[i]))]
+            if (out.kind !== null && handed.some(x => x !== 'refuse')) bad.nothingSent.push(`${label}: ${out.kind}`)
+            if (out.kind !== null && out.kind !== 'sendRefused' && out.kind !== 'noEndpoint') bad.outcome.push(`${label}: threw ${out.kind}`)
+            // an endpoint that ANSWERED the send stays in use, whatever it answered — the confirmation needs it as a witness; one that gave no answer rests
+            IDS.forEach((id, i) => {
+                if (!first.some(f => f.host === HOSTS[i])) return
+                if (rpc.usable(endpointOf(id)) !== ANSWERS.has(e[i])) bad.rests.push(`${label}: ${id} ${rpc.usable(endpointOf(id)) ? 'in use' : 'rests'} after "${e[i]}"`)
+            })
+            // the repeats: the same bytes to every endpoint that could be asked, never to Jito — without the preflight, unless an endpoint has refused them
+            if ((out.resend !== undefined) !== (want.preflightOnRepeats !== null)) bad.repeats.push(`${label}: ${out.resend ? 'a' : 'no'} way to repeat`)
+            if (out.resend) {
+                calls.length = 0
+                await out.resend()
+                const again = sent(), usableThen = HOSTS.filter((_, i) => NODE[e[i]].says !== 'skip')
+                const wantSkip = want.preflightOnRepeats ? undefined : true
+                if (again.map(x => x.host).sort().join(' ') !== [...usableThen].sort().join(' ') || again.some(x => x.skip !== wantSkip) || again.some(x => x.cfg !== (want.preflightOnRepeats ? WITH_PREFLIGHT : WITHOUT_PREFLIGHT)) || again.some(x => x.arg !== first.find(f => f.host !== JITO)?.arg && first.some(f => f.host !== JITO)))
+                    bad.repeats.push(`${label}: repeats to ${again.map(x => `${NAME7[x.host]}(skipPreflight ${String(x.skip)})`).join(', ')}`)
+            }
+        }
+        const show = (l: string[]) => l.length ? `${l.length}: ${l.slice(0, 3).join(' ;; ')}` : ''
+        t(`${cases} combinations (Jito: not asked for, takes, refuses three ways, silent four ways; each endpoint: takes, says the chain has it already, refuses three ways, silent three ways, resting): the outcome is the rule's in every one`,
+            cases === 9 * 9 ** 3 && bad.outcome.length === 0, show(bad.outcome) || Object.entries(tally).map(([k, n]) => `${k} ${n}`).join(', '))
+        t('…Jito is asked first when it is asked for, then the endpoints in the list\'s order, each once, and nobody after the one that takes the bytes', bad.asked.length === 0, show(bad.asked))
+        t('…every first send to an endpoint asks for the node\'s preflight at `confirmed` and for no retries of the node\'s own, and Jito is told the encoding alone', bad.first.length === 0, show(bad.first))
+        t('…THE RULE: "nothing was sent" is said in no combination in which somebody who was handed the bytes took them or gave no word about them', bad.nothingSent.length === 0 && (tally.sendRefused ?? 0) > 0 && (tally.noEndpoint ?? 0) > 0, show(bad.nothingSent))
+        t('…the repeats go to every endpoint that could be asked and never to Jito, the same bytes: without the preflight — and WITH it in every combination in which an endpoint has refused the bytes', bad.repeats.length === 0, show(bad.repeats))
+        t('…and an endpoint that ANSWERED the send — with a result, a refusal, or any other JSON-RPC error — stays in use; only one that gave no answer rests', bad.rests.length === 0, show(bad.rests))
+
+        // single cases beside the table
+        arrange('none', ['take', 'take', 'take'])
+        for (const h of HOSTS) script.set(h, node(50, FIFTY, 100, onSend({ error: { code: -32603, message: 'upstream request timeout' } })))
+        const relay = await send('none')
+        t('an endpoint that answers a JSON-RPC error which is no refusal ("upstream request timeout", -32603) has said nothing about the bytes: not "nothing was sent"', relay.route === 'unacknowledged' && relay.kind === null, relay.route ?? relay.kind ?? '')
+        arrange('none', ['take', 'take', 'take'])
+        script.set(HOSTS[0], node(50, FIFTY, 100, onSend({ error: { code: -32005, message: 'Node is behind by 180 slots' } })))
+        const behindFirst = await send('none')
+        const witnesses = rpc.twoEndpoints().map(x => x.id).join(',')
+        t('the first endpoint answers "Node is behind", the second takes the bytes: the first is still one of the two an expiry is asked of — it answered, and is not rested for it', behindFirst.route === 'endpoint' && sent().length === 2 && witnesses === 'publicnode,pocket' && rpc.healthOf('publicnode').state === 'ok', `${behindFirst.route ?? behindFirst.kind} | witnesses ${witnesses} | ${rpc.healthOf('publicnode').state}`)
+        arrange('none', ['take', 'take', 'take'])
+        script.set(HOSTS[0], node(50, FIFTY, 100, onSend({ error: { code: -32601, message: 'Method not found' } })))
+        const noSends = await send('none')
+        t('…and an endpoint that takes no sends at all ("Method not found", -32601) is passed by and stays in use for everything else', noSends.route === 'endpoint' && rpc.usable(endpointOf('publicnode')) && rpc.healthOf('publicnode').state === 'ok', `${noSends.route ?? noSends.kind} | ${rpc.healthOf('publicnode').state}`)
+        arrange('none', ['take', 'take', 'take'])
+        script.set(HOSTS[0], node(50, FIFTY, 100, onSend({ error: { code: -32002, message: 'Transaction simulation failed: This transaction has already been processed' } })))
+        for (const h of HOSTS.slice(1)) script.set(h, node(50, FIFTY, 100, onSend(NODE.pre.a as Answer)))
+        const dup = await send('none')
+        t('"already been processed", said in words alone, and every other endpoint refuses: the chain has the bytes — not "nothing was sent"; the node that said so is not rested for it', dup.route === 'unacknowledged' && sent().length === 3 && rpc.healthOf('publicnode').state === 'ok', `${dup.route ?? dup.kind} | ${sent().length} asked | ${rpc.healthOf('publicnode').state}`)
+        arrange('none', ['take', 'take', 'take'])
+        script.set(HOSTS[0], node(50, FIFTY, 100, onSend({ error: { code: -32002, message: 'Transaction simulation failed', data: { err: 'AlreadyProcessed', logs: [] } } })))
+        for (const h of HOSTS.slice(1)) script.set(h, node(50, FIFTY, 100, onSend(NODE.pre.a as Answer)))
+        const dupData = await send('none')
+        t('…and said by the simulation\'s error alone (`data.err: "AlreadyProcessed"`, no such words beside it): the same', dupData.route === 'unacknowledged' && dupData.kind === null && sent().length === 3, `${dupData.route ?? dupData.kind} | ${sent().length} asked`)
+        arrange('none', ['take', 'take', 'take'])
+        for (const h of HOSTS) script.set(h, node(50, FIFTY, 100, onSend({ status: 500, error: { code: -32002, message: 'Transaction simulation failed: Blockhash not found', data: { err: 'BlockhashNotFound', logs: [] } } })))
+        const wrapped = await send('none')
+        t('a refusal in the body of an HTTP 500 is no refusal: an answer that is not 2xx has said nothing about the bytes — not "nothing was sent"', wrapped.route === 'unacknowledged' && wrapped.kind === null && sent().length === 3, `${wrapped.route ?? wrapped.kind} | ${sent().length} asked`)
+        {
+            // the first send's request as it leaves the app, beside the request web3.js itself makes for the same send
+            arrange('none', ['take', 'take', 'take'])
+            const went = await send('none')
+            const mine = sent()[0]
+            calls.length = 0
+            await rpc.connectionFor(rpc.orderedEndpoints()[0]).sendRawTransaction(Buffer.from(mine?.arg ?? '', 'base64'), { skipPreflight: false, preflightCommitment: 'confirmed', maxRetries: 0 })
+            const theirs = sent()[0]
+            t('the first send\'s request is the one web3.js makes for the same send, field for field: the transaction in base64, its encoding, no retries, the preflight at `confirmed`',
+                went.route === 'endpoint' && mine?.host === HOSTS[0] && theirs?.host === HOSTS[0] && mine.arg.length > 100 && mine.arg === theirs.arg && mine.cfg === theirs.cfg && mine.cfg === WITH_PREFLIGHT, `${mine?.cfg} | web3.js: ${theirs?.cfg}`)
+        }
+        t('the three codes a node refuses with are -32002, -32003 and -32602, and Jito is waited on for ten seconds', [...tx.REFUSAL_CODES].sort().join() === '-32002,-32003,-32602' && tx.JITO_TIMEOUT_MS === 10_000)
+        {
+            // Jito takes the connection and never answers: the wait ends, and the bytes go the ordinary way
+            tx.setJitoTimeoutMs(80)
+            const guard = <T,>(p: Promise<T>) => Promise.race([p, new Promise<'STILL WAITING'>(r => setTimeout(() => r('STILL WAITING'), 3_000))])
+            arrange('none', ['take', 'take', 'take']); script.set(JITO, () => 'hang')
+            const t0 = Date.now()
+            const late = await guard(send('take'))
+            const waited = Date.now() - t0
+            t('Jito takes the connection and never answers: after the wait the same bytes go through the endpoints, and the route says Jito did not take them', late !== 'STILL WAITING' && late.route === 'jito-fallback' && waited >= 70 && waited < 2_000, late === 'STILL WAITING' ? late : `${late.route ?? late.kind} after ${waited} ms`)
+            arrange('none', ['pre', 'pre', 'pre']); script.set(JITO, () => 'hang')
+            const lost = await guard(send('take'))
+            t('…and when every endpoint then refuses: not "nothing was sent" — Jito may hold the bytes', lost !== 'STILL WAITING' && lost.route === 'unacknowledged', lost === 'STILL WAITING' ? lost : lost.route ?? lost.kind ?? '')
+            tx.setJitoTimeoutMs(tx.JITO_TIMEOUT_MS)
+            // Jito answers with a result that is no signature: no answer the app can read — the bytes may be with it
+            arrange('none', ['pre', 'pre', 'pre']); script.set(JITO, r => r.method === 'sendTransaction' ? { result: 'ok' } : { result: null })
+            const odd = await send('take')
+            t('Jito answers a result that is no signature: that is no answer the app can read — the bytes go the ordinary way, and when every endpoint refuses, not "nothing was sent"', odd.route === 'unacknowledged' && odd.kind === null && sent().length === 4, `${odd.route ?? odd.kind} | ${sent().length} asked`)
+        }
+        {
+            // the bytes that are checked are the bytes that are sent — to every endpoint, however late: a wallet's own array, rewritten after the check, is not read again
+            const other = await tx.buildTx({ payer: payer.publicKey, instructions: [new TransactionInstruction({ programId: new PublicKey('8SmhR5MDWx6UCURDSDwHtrFUfUdB5BpfDpLyQf29QW6z'), keys: [], data: Buffer.from([2]) })], conn: fakeConn })
+            const otherBytes = (() => { const v = VersionedTransaction.deserialize(other.tx.serialize()); v.sign([payer]); return v.serialize() })()
+            const rewriting = {
+                publicKey: payer.publicKey, standard: true,
+                wallet: {
+                    accounts: [{ address: payer.publicKey.toBase58(), chains: ['solana:mainnet'], features: ['solana:signTransaction'] }],
+                    features: { 'solana:signTransaction': { signTransaction: async (i: { transaction: Uint8Array }) => { const v = VersionedTransaction.deserialize(i.transaction); v.sign([payer]); const mine = v.serialize(); setTimeout(() => mine.set(otherBytes.subarray(0, mine.length)), 5); return [{ signedTransaction: mine }] } } },
+                },
+            }
+            arrange('none', ['take', 'take', 'take'])
+            script.set(HOSTS[0], node(50, FIFTY, 100, r => r.method === 'sendTransaction' ? new Promise<Answer>(res => setTimeout(() => res('network'), 40)) as never : null))
+            let r: Awaited<ReturnType<typeof tx.sendViaWalletDetailed>> | null = null
+            try { r = await tx.sendViaWalletDetailed(rewriting as never, built) } catch { /* shown below */ }
+            const got = sent()
+            t('a wallet that rewrites the array it handed back, after the check: the second endpoint is sent the bytes the first was sent — the checked ones — and a repeat the same', r?.route === 'endpoint' && got.length === 2 && got[0].arg === got[1].arg && tx.signatureOf(Buffer.from(got[1].arg, 'base64')) === r.signature
+                && await (async () => { calls.length = 0; await r!.resend?.(); return sent().length === 3 && sent().every(x => x.arg === got[0].arg) })(), `${r?.route} | ${got.length} sends, same bytes ${got[0]?.arg === got[1]?.arg}`)
+        }
+        script.delete(JITO)
         script.set(HOST.publicnode, node(10, TEN)); script.set(HOST.pocket, node(50, FIFTY)); script.set(HOST.vibe, node(2, TWO)); fresh()
     }
 

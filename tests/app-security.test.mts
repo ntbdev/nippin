@@ -453,16 +453,20 @@ console.log(`\n7. THE CURVE TRADE: THE FEE THE QUOTE SHOWS IS THE FEE THE TRANSA
                 none === 100 && chosen.slippageBps === 250 && chosen.swapBaseForQuote === false && (chosen.amountIn as BN).eq(buyIn)
                 && sold.slippageBps === 300 && sold.swapBaseForQuote === true && (sold.amountIn as BN).eqn(123_456), `none ${none}, chosen ${chosen.slippageBps}, sell ${sold.slippageBps}`)
         }
-        const bb = await hand.tradeIxsFor({ found: current, damm: null, owner, quote: { ...qb, venue: 'curve' } })   // as the trade box builds it (lib/handover.ts)
+        const bb = await hand.tradeIxsFor({ found: current, damm: null, owner, quote: { ...qb, venue: 'curve' }, rebate: true })   // as the trade box builds it while its light is green (lib/handover.ts)
         t('the trade box\'s hand-over builds the curve buy from the quote alone: the SDK is asked for the amount typed and the minimum the box showed (770,000,000)',
             (seen.swap.at(-1)!.amountIn as BN).eq(buyIn) && (seen.swap.at(-1)!.minimumAmountOut as BN).eq(qb.minimumAmountOut) && (seen.swap.at(-1)!.minimumAmountOut as BN).eq(new BN(770_000_000)) && String(seen.swap.at(-1)!.referralTokenAccount) === String(qb.referral), `${seen.swap.at(-1)!.amountIn} / ${seen.swap.at(-1)!.minimumAmountOut} / ${String(seen.swap.at(-1)!.referralTokenAccount).slice(0, 8)} vs ${String(qb.referral).slice(0, 8)}`)
         {
             const closed = await hand.tradeIxsFor({ found: current, damm: null, owner, quote: { ...qb, venue: 'curve' }, rebate: false })
+            const unread = await hand.tradeIxsFor({ found: current, damm: null, owner, quote: { ...qb, venue: 'curve' } })   // the light not read yet
             const riders = (r: { optional: { kind: string }[] }) => r.optional.filter(o => o.kind === 'reward' || o.kind === 'rewardAccount').length
-            t('the rebate CLOSED (the light red): a curve trade is built without the reward and without the creation of the trader\'s NIPPIN account — two instructions fewer, every other rider at its place; open or not known, both ride',
+            t('the rebate rides only while the light is KNOWN to be green: red, a curve trade is built without the reward and without the creation of the trader\'s NIPPIN account — two instructions fewer, every other rider at its place',
                 riders(bb) === 2 && riders(closed) === 0 && closed.instructions.length === bb.instructions.length - 2 && closed.optional.length === bb.optional.length - 2
                 && closed.optional.every(o => o.index < closed.instructions.length) && closed.optional.filter(o => o.kind === 'record').every(o => closed.instructions[o.index].programId.equals(burn.burnAddresses()!.program)),
                 `${riders(bb)} / ${riders(closed)} riders, ${bb.instructions.length} / ${closed.instructions.length} instructions`)
+            t('…and not read yet is not green: the trade is built as with the light red — no trader pays an account\'s rent for a rebate that may pay nothing',
+                riders(unread) === 0 && unread.instructions.length === closed.instructions.length && unread.optional.map(o => `${o.kind}@${o.index}`).join() === closed.optional.map(o => `${o.kind}@${o.index}`).join(),
+                `${riders(unread)} rider(s), ${unread.instructions.length} instructions`)
         }
         const buyFee = feeTransfer(bb.instructions)
         t('SOL buy: one fee transfer to the fee wallet, and its lamports are the quote\'s appFeeRaw', buyFee.length === 1 && Buffer.from(buyFee[0].data).readBigUInt64LE(4) === BigInt(qb.appFeeRaw.toString()), `${buyFee.length} transfer(s), ${buyFee[0] ? Buffer.from(buyFee[0].data).readBigUInt64LE(4) : '-'} vs quote ${qb.appFeeRaw}`)
@@ -470,7 +474,7 @@ console.log(`\n7. THE CURVE TRADE: THE FEE THE QUOTE SHOWS IS THE FEE THE TRANSA
         // a sell: the fee is on the guaranteed minimum out (it can never fail for lack of funds); the transfer carries that
         const sellIn = new BN(123_456_789)
         const qs = await dbc.quoteSwap({ found: current, amountInRaw: sellIn, sell: true })
-        const bs = await hand.tradeIxsFor({ found: current, damm: null, owner, quote: { ...qs, venue: 'curve' } })
+        const bs = await hand.tradeIxsFor({ found: current, damm: null, owner, quote: { ...qs, venue: 'curve' }, rebate: true })
         const sellFee = feeTransfer(bs.instructions)
         t('SOL sell: the fee transfer carries the quote\'s appFeeRaw, computed on the minimum out', sellFee.length === 1 && Buffer.from(sellFee[0].data).readBigUInt64LE(4) === BigInt(qs.appFeeRaw.toString()) && qs.appFeeRaw.eq(dbc.appFeeOn(qs.minimumAmountOut)))
         t('… and the quote\'s net figures are out minus that fee', qs.netOut === Number(qs.amountOutRaw.sub(qs.appFeeRaw).toString()) / 1e9 && qs.minNetOut === Number(qs.minimumAmountOut.sub(qs.appFeeRaw).toString()) / 1e9)
@@ -631,13 +635,15 @@ console.log(`\n8b. THE POOL TRADE'S QUOTE: THE MINIMUM, THE FEE, THE SLIPPAGE AN
         t('buy: the fee shown is 0.45% of the SOL in — 9,000,000 lamports, 0.009 SOL — and a buy has no net figures', qb.appFeeRaw.eq(dbc.appFeeOn(buyIn)) && qb.appFeeRaw.eqn(9_000_000) && qb.appFee === 0.009 && qb.netOut === null && qb.minNetOut === null, `${qb.appFeeRaw}`)
         t('buy: the price impact as the SDK gave it, the inputs for the button\'s guard',
             qb.priceImpactPct === 0.25 && qb.inputs.pool === current.dp.address.toBase58() && qb.inputs.raw === buyIn.toString() && qb.inputs.sell === false && qb.inputs.slippageBps === 250)
-        const bb = await hand.tradeIxsFor({ found: current.found, damm: current.dp, owner, quote: { ...qb, venue: 'damm' } })   // as the trade box builds it (lib/handover.ts)
+        const bb = await hand.tradeIxsFor({ found: current.found, damm: current.dp, owner, quote: { ...qb, venue: 'damm' }, rebate: true })   // as the trade box builds it while its light is green (lib/handover.ts)
         {
             const closed = await hand.tradeIxsFor({ found: current.found, damm: current.dp, owner, quote: { ...qb, venue: 'damm' }, rebate: false })
+            const unread = await hand.tradeIxsFor({ found: current.found, damm: current.dp, owner, quote: { ...qb, venue: 'damm' } })   // the light not read yet
             const riders = (r: { optional: { kind: string }[] }) => r.optional.filter(o => o.kind === 'reward' || o.kind === 'rewardAccount').length
-            t('the rebate CLOSED: a trade in a graduated token\'s pool is built without the reward and without the creation of the trader\'s NIPPIN account — two instructions fewer, every other rider at its place',
-                riders(bb) === 2 && riders(closed) === 0 && closed.instructions.length === bb.instructions.length - 2 && closed.optional.length === bb.optional.length - 2 && closed.optional.every(o => o.index < closed.instructions.length),
-                `${riders(bb)} / ${riders(closed)} riders, ${bb.instructions.length} / ${closed.instructions.length} instructions`)
+            t('the light red, or not read yet: a trade in a graduated token\'s pool is built without the reward and without the creation of the trader\'s NIPPIN account — two instructions fewer, every other rider at its place',
+                riders(bb) === 2 && riders(closed) === 0 && closed.instructions.length === bb.instructions.length - 2 && closed.optional.length === bb.optional.length - 2 && closed.optional.every(o => o.index < closed.instructions.length)
+                && riders(unread) === 0 && unread.instructions.length === closed.instructions.length,
+                `${riders(bb)} / ${riders(closed)} / ${riders(unread)} riders, ${bb.instructions.length} / ${closed.instructions.length} instructions`)
         }
         const buyFee = bb.instructions.filter(ix => ix.programId.equals(SystemProgram.programId) && ix.keys[1]?.pubkey.equals(feeWallet))
         t('a BUY built from the quote: one fee transfer, its lamports the quote\'s appFeeRaw; the swap carries the quote\'s minimum', buyFee.length === 1 && lamportsOf(buyFee[0]) === BigInt(qb.appFeeRaw.toString()) && (swaps.at(-1)!.minimumAmountOut as BN).eq(MIN))
@@ -656,7 +662,7 @@ console.log(`\n8b. THE POOL TRADE'S QUOTE: THE MINIMUM, THE FEE, THE SLIPPAGE AN
             qs.appFeeRaw.eq(dbc.appFeeOn(MIN)) && qs.appFeeRaw.eqn(4_275_000) && qs.appFee === 0.004275, `${qs.appFeeRaw}`)
         t('sell: "You receive" in whole SOL (0.987654321), the minimum the SDK\'s, the net figures out minus that fee',
             qs.amountOut === 0.987654321 && qs.minimumAmountOut.eq(MIN) && qs.netOut === (987_654_321 - 4_275_000) / 1e9 && qs.minNetOut === (950_000_000 - 4_275_000) / 1e9, `${qs.amountOut} / ${qs.netOut} / ${qs.minNetOut}`)
-        const bs = await hand.tradeIxsFor({ found: current.found, damm: current.dp, owner, quote: { ...qs, venue: 'damm' } })
+        const bs = await hand.tradeIxsFor({ found: current.found, damm: current.dp, owner, quote: { ...qs, venue: 'damm' }, rebate: true })
         const sellFee = bs.instructions.filter(ix => ix.programId.equals(SystemProgram.programId) && ix.keys[1]?.pubkey.equals(feeWallet))
         t('a SELL built from the quote: one fee transfer to the fee wallet, its lamports the quote\'s appFeeRaw (4,275,000)',
             sellFee.length === 1 && lamportsOf(sellFee[0]) === BigInt(qs.appFeeRaw.toString()) && lamportsOf(sellFee[0]) === 4_275_000n, `${sellFee.length} transfer(s), ${sellFee[0] ? lamportsOf(sellFee[0]) : '-'}`)

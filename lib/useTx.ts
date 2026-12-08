@@ -8,12 +8,12 @@
  * prints "Done" before the chain has confirmed and none renders a raw
  * RPC string.
  */
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useWallet } from '@solana/wallet-adapter-react'
 import type { Keypair, PublicKey, TransactionInstruction } from '@solana/web3.js'
 import BN from 'bn.js'
 import {
-    runTx, TxError, txErrorKey, isRejection, LIGHTHOUSE_PROGRAM, MAX_WALLET_PRIORITY_FEE_LAMPORTS,
+    runTx, TxError, txErrorKey, isRejection, mayStillLand, LIGHTHOUSE_PROGRAM, MAX_WALLET_PRIORITY_FEE_LAMPORTS,
     type AdapterLike, type BuiltTx, type Optional, type SendRoute, type WalletRefusal,
 } from './tx.ts'
 import { rawToText } from './amount.ts'
@@ -31,10 +31,35 @@ export type TxFailure = { key: string; params?: Params; signature: string | null
 export type TxStatus =
     | { state: 'idle' }
     | { state: 'building' }
-    | { state: 'signing'; stripped: Optional[] }
+    | { state: 'signing'; stripped: Optional[]; answered?: boolean }   // `answered`: the wallet has handed its answer back and the app is sending it
     | { state: 'sent'; signature: string; route: SendRoute; seconds: number }
     | { state: 'done'; signature: string; slot: number; stripped: Optional[]; route: SendRoute }
     | ({ state: 'error' } & TxFailure)
+
+/** How long the wallet is waited on in silence before the panels say so under "Confirm in your wallet…": 60 s — a phone's wallet app has to be opened and unlocked first. */
+export const WALLET_SILENT_AFTER_MS = 60_000
+
+/**
+ * Has the wallet been asked and not answered for `WALLET_SILENT_AFTER_MS`? True from then until the wait ends — with the
+ * wallet's answer (`answered`, where the wallet only signs and the app sends), or with the panel's next state. A wallet that takes the transaction and neither sends it nor answers
+ * leaves the app waiting for good (seen: one wallet's Android app on a trade it was to send itself); the line the panels
+ * draw then says what to look at and how to try again.
+ */
+export function useWalletSilent(waiting: boolean): boolean {
+    const [silent, setSilent] = useState(false)
+    useEffect(() => afterSilence(waiting, setSilent), [waiting])
+    return silent
+}
+/**
+ * The count behind `useWalletSilent`, without React (the tests run it): says `false` at once and — while the wallet is
+ * waited on — `true` when `ms` have passed. Returns what ends the count: the wait is over, or the panel is gone.
+ */
+export function afterSilence(waiting: boolean, say: (silent: boolean) => void, ms: number = WALLET_SILENT_AFTER_MS): (() => void) | undefined {
+    say(false)
+    if (!waiting) return undefined
+    const id = setTimeout(() => say(true), ms)
+    return () => clearTimeout(id)
+}
 
 /**
  * What a wallet's answer differed in, as the sentence that follows "The wallet returned a different transaction …"
@@ -173,6 +198,28 @@ export function walletErrorKey(e: unknown): { key: string; params?: Record<strin
     return { key: 'walletErrorUnknown' }
 }
 
+/**
+ * What the notice at the top of the page says of a wallet adapter's `error` event — or null where it says nothing: a
+ * transaction the wallet did not sign or send (`txWalletFailed`) is reported by the panel that asked for it, in that
+ * panel's own sentence. The launch form's says "Do not reload this page", where the ordinary sentence says "Reload" —
+ * and an adapter that sends by itself may have sent, which that sentence denies. Every other word stands as
+ * `walletErrorKey` reads it.
+ */
+export function walletNotice(e: unknown): { key: string; params?: Record<string, string> } | null {
+    const said = walletErrorKey(e)
+    return said.key === 'txWalletFailed' ? null : said
+}
+
+/**
+ * True for a wallet PICKED from the wallet window that cannot answer in this browser: the window is open — a wallet
+ * remembered from an earlier visit is no pick — and the library calls the wallet neither installed nor loadable (its
+ * extension is not there; on a phone, one of the fixed entries outside that wallet's own browser). `readyState` is the
+ * library's word for it, null while no wallet is selected.
+ */
+export function pickedCannotAnswer(windowOpen: boolean, readyState: string | null): boolean {
+    return windowOpen && readyState !== null && readyState !== 'Installed' && readyState !== 'Loadable'
+}
+
 /** What a panel's builder hands to `run`: the instructions, and what rides with them. */
 type BuiltInstructions = { instructions: TransactionInstruction[]; optional?: Optional[]; extraSigners?: Keypair[] }
 
@@ -184,6 +231,12 @@ export function useTx() {
     const lastError = useRef<TxFailure | null>(null)
     /** One run at a time. A ref, not state: the second click of a double click arrives before any re-render (two wallet requests, two trades). */
     const running = useRef(false)
+    /**
+     * Set when the last run failed and its transaction MAY STILL LAND (`mayStillLand`, lib/tx.ts): the blockhash it was
+     * built on and the last block that can take it. Null after any other run. The launch form reads it
+     * (lib/launchMemo.ts).
+     */
+    const mayLand = useRef<{ blockhash: string; lastValidBlockHeight: number } | null>(null)
 
     const run = useCallback(async (opts: {
         /** The instructions, ready — or `build`, which makes them inside the run (its reads then happen behind the guard and the "building" status). */
@@ -196,15 +249,19 @@ export function useTx() {
         if (running.current) return null
         const adapter = wallet?.adapter as unknown as AdapterLike | undefined
         if (!adapter || !publicKey) {
+            mayLand.current = null
             lastError.current = { key: 'btnConnectFirst', signature: null }
             setStatus({ state: 'error', key: 'btnConnectFirst', signature: null })
             return null
         }
         running.current = true
         lastError.current = null
+        mayLand.current = null
         let stripped: Optional[] = []
         let signature: string | null = null
         let route: SendRoute = 'wallet'
+        // what the wallet was handed, once it has been: `built` comes before `signing`
+        let handed: { blockhash: string; lastValidBlockHeight: number } | null = null, asked = false
         try {
             setStatus({ state: 'building' })
             let made: BuiltInstructions | null
@@ -222,8 +279,9 @@ export function useTx() {
                 adapter, payer: publicKey as PublicKey, instructions: made.instructions, optional: made.optional ?? opts.optional,
                 extraSigners: made.extraSigners ?? opts.extraSigners, jito: opts.jito,
                 onStatus: s => {
-                    if (s.state === 'built') { stripped = s.built.stripped; return }
-                    if (s.state === 'signing') setStatus({ state: 'signing', stripped })
+                    if (s.state === 'built') { stripped = s.built.stripped; handed = { blockhash: s.built.blockhash, lastValidBlockHeight: s.built.lastValidBlockHeight }; return }
+                    if (s.state === 'signing') { asked = true; setStatus({ state: 'signing', stripped }) }
+                    if (s.state === 'signed') setStatus({ state: 'signing', stripped, answered: true })
                     if (s.state === 'sent') { signature = s.signature; route = s.route; setStatus({ state: 'sent', signature: s.signature, route: s.route, seconds: 0 }) }
                     if (s.state === 'pending') setStatus({ state: 'sent', signature: s.signature, route, seconds: s.seconds })
                 },
@@ -232,6 +290,8 @@ export function useTx() {
             return r
         } catch (e) {
             const d = describeTxError(e)
+            // (a blockhash the app does not hold cannot be asked about: no block is past it)
+            if (mayStillLand(e, asked)) mayLand.current = handed ?? { blockhash: '', lastValidBlockHeight: Number.POSITIVE_INFINITY }
             lastError.current = { key: d.key, params: d.params, signature: d.signature ?? signature, detail: d.detail }
             setStatus({ state: 'error', key: d.key, params: d.params, signature: d.signature ?? signature, detail: d.detail })
             return null
@@ -241,5 +301,5 @@ export function useTx() {
     }, [wallet, publicKey])
 
     const reset = useCallback(() => setStatus({ state: 'idle' }), [])
-    return { run, status, busy, reset, lastError }
+    return { run, status, busy, reset, lastError, mayLand }
 }

@@ -81,7 +81,7 @@ import {
 import bs58 from 'bs58'
 import { sha256 } from '@noble/hashes/sha2'
 import { isSharedOrigin } from './rpc.ts'
-import { sameMessage } from './tx.ts'
+import { isRejection, sameMessage } from './tx.ts'
 import { connection } from './constants.ts'
 
 export { MAX_UPLOAD_BYTES } from './gateways.ts'
@@ -154,6 +154,9 @@ type UploadResult =
 
 /** Credits bought over the quote, so a rate that moves between quote and upload does not strand the launch. */
 export const PAID_TOP_UP_BUFFER = 1.25
+
+/** A decline, by the words the paid route has always read as one (`topUp`). */
+const DECLINED = /user rejected|rejected the request|cancel/i
 
 /** What the app needs from a connected wallet to pay: the adapter's own shape, narrowed. */
 type PayingWallet = {
@@ -410,7 +413,13 @@ export class Uploader {
                 tx.add(SystemProgram.transfer({ fromPubkey: payerKey, toPubkey: target, lamports }))
                 tx.add(new TransactionInstruction({ programId: MEMO_PROGRAM, keys: [], data: Buffer.from(`turboCreditDestinationAddress=${key.publicKey.toBase58()}`) }))
                 const handed = new VersionedTransaction(tx.compileMessage())   // the message as handed over, compiled before the wallet sees it
-                const signed = await p.wallet.signTransaction(tx)
+                // A transfer the wallet does not sign is the wallet's, and is said so: nothing is signed, nothing is
+                // remembered, nothing can leave. A decline is read the way every other send reads one (`isRejection`,
+                // lib/tx.ts: its codes and its words, under an adapter's wrapper too) and by the words this route has
+                // always known; anything else is "the wallet did not sign the payment" — not the service's failure.
+                let signed: Transaction
+                try { signed = await p.wallet.signTransaction(tx) }
+                catch (e) { return { ok: false, error: isRejection(e) || DECLINED.test(e instanceof Error ? e.message : String(e)) ? 'arweavePaidDeclined' : 'arweavePaidNotSigned' } }
                 this.sentThisCall = true   // from here on a transfer of this call may be out
                 // The same rule as every other send (`lib/tx.ts` `sameMessage`) — the bytes the wallet hands back must be
                 // THIS transfer and memo (what a wallet may add is allowed, as there: its Lighthouse guards, one priority fee)
@@ -467,7 +476,7 @@ export class Uploader {
             return { ok: true }
         } catch (e) {
             const m = e instanceof Error ? e.message : String(e)
-            if (/user rejected|rejected the request|cancel/i.test(m)) return { ok: false, error: 'arweavePaidDeclined' }
+            if (DECLINED.test(m)) return { ok: false, error: 'arweavePaidDeclined' }
             // A failure BEFORE a transfer of this call was built, with no payment of an earlier click pending, has no receipt
             // and nothing to do with the wallet's money. It has its own sentence: nothing was paid.
             if (!this.sentThisCall && !loadPendingTopUp()) return { ok: false, error: 'arweavePaidNotStarted' }

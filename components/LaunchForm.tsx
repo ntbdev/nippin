@@ -3,11 +3,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { useWallet } from '@solana/wallet-adapter-react'
 import type { Connection } from '@solana/web3.js'
-import { launchIxs, poolCreationFeeSol, launchTotalSol, launchBurnSol, poolByMint } from '@/lib/dbc'
-import { LaunchMemo } from '@/lib/launchMemo'
-import { useTx, describeBuildError, failureText, type TxDetail } from '@/lib/useTx'
+import { launchIxs, poolCreationFeeSol, launchTotalSol, launchBurnSol, launchReads } from '@/lib/dbc'
+import { LaunchMemo, earlierLaunches, heldKey, knownLaunch, launchFailureKey, launchIdOf, type Earlier, type Attempted } from '@/lib/launchMemo'
+import { useTx, useWalletSilent, describeBuildError, failureText, type TxDetail } from '@/lib/useTx'
 import {
-    MAX_URI_LENGTH, explorerUrl, CLUSTER, RPC_URL, connection, POOL_CREATION_FEE_SOL,
+    MAX_URI_LENGTH, explorerUrl, CLUSTER, RPC_URL, connection, POOL_CREATION_FEE_SOL, LAUNCH_RENT_SOL_APPROX,
     availableQuotes, DEFAULT_QUOTE, type QuoteKey,
 } from '@/lib/constants'
 import {
@@ -27,8 +27,8 @@ import {
 import { useT } from '@/lib/i18n'
 
 type Params = Record<string, string | number>
-/** What a launch takes at the very least — the creation fee and the 0.01 SOL Metaplex's program charges: a wallet under it cannot launch. */
-const LAUNCH_NEEDS_AT_LEAST_LAMPORTS = Math.round((POOL_CREATION_FEE_SOL + 0.01) * 1e9)
+/** What a launch takes — the creation fee and the rent, the figure the form names (`launchTotalSol`, lib/dbc.ts): a wallet that holds less is told so before it uploads anything. */
+const LAUNCH_NEEDS_AT_LEAST_LAMPORTS = Math.round((POOL_CREATION_FEE_SOL + LAUNCH_RENT_SOL_APPROX) * 1e9)
 /**
  * What the form holds of a step, a failure and a left-out part is the text KEY (and its figures), never a made sentence:
  * the sentence is made when it is drawn, in the language of that moment. `stripped` holds the kinds of what the launch
@@ -67,6 +67,8 @@ const uploader = () => import('@/lib/arweave')
 export default function LaunchForm() {
     const { publicKey, signTransaction, signMessage } = useWallet()
     const tx = useTx()
+    // the wallet asked for the launch's signature and silent for a minute: one line under the buttons (the form has no Jito box)
+    const walletSilent = useWalletSilent(tx.status.state === 'signing' && !tx.status.answered)
     const { t } = useT()
 
     const quotes = availableQuotes()
@@ -98,9 +100,9 @@ export default function LaunchForm() {
     const previewUrls = useRef({ image: '', banner: '' })
     useEffect(() => { const urls = previewUrls.current; return () => { for (const u of [urls.image, urls.banner]) if (u) URL.revokeObjectURL(u) } }, [])
     // what this form has uploaded and the mint keys it has made — a click on an unchanged form uploads nothing and signs
-    // with the same key, so a launch tried again is the same token or nothing (lib/launchMemo.ts)
+    // with the same key, so a launch tried again is the same token or nothing; a changed form is another key, and no
+    // click builds before the form's earlier launches have been asked about (lib/launchMemo.ts)
     const memo = useRef(new LaunchMemo())
-    const memoOf = useRef<string | null>(null)   // whose it is: another wallet starts a new one (what "your wallet paid for the files" names is this wallet's)
 
     const nameOk = checkName(name)
     const symbolOk = checkSymbol(symbol)
@@ -193,7 +195,7 @@ export default function LaunchForm() {
         if (!publicKey || !image?.ok || !previewDoc?.ok) return
         if (launching.current) return   // one launch at a time: a second click finds this one under way
         launching.current = true
-        setSt({ k: 'busy', step: 'stepImage' })
+        setSt({ k: 'busy', step: memo.current.attempted().length > 0 ? 'stepEarlier' : 'stepImage' })
         // what this click's uploader paid goes into the form's memory before any figure is shown
         let notePayments = () => undefined as void
         const paidSoFar = () => { notePayments(); return memo.current.paid() }
@@ -201,13 +203,36 @@ export default function LaunchForm() {
         const fail = (key: string, params?: Params, sig: string | null = null, detail?: TxDetail) => setSt({ k: 'error', key, params, sig, paidLamports: paidSoFar(), detail })
         try {
             const who = publicKey.toBase58()
-            if (memoOf.current !== null && memoOf.current !== who) memo.current = new LaunchMemo()
-            memoOf.current = who
-            // 0. Before anything permanent: a wallet that does not hold the creation fee and Metaplex's 0.01 SOL cannot
-            //    launch, and would upload the files for good — or pay for them — first. A balance that cannot be read
-            //    decides nothing: the transaction's own simulation still stands before the wallet is asked. Not asked
-            //    once a click of this form has reached its transaction: that launch may have landed and taken the SOL,
-            //    and this click has to find the token (below).
+            // the uploads, and what was paid for them, are this wallet's; the keys are the page's, whichever wallet began them
+            memo.current.forWallet(who)
+            const reads = launchReads()
+            // an earlier launch of this form that has landed after all: the token is shown, and the click ends there. The
+            // card links the transaction the token was created by where that can be told (`landedBy`, lib/launchMemo.ts),
+            // and no transaction where it cannot: the key's last signature may be one that landed and failed
+            const showLanded = (key: Attempted) => setSt({
+                k: 'done', mint: key.mint.toBase58(), sig: key.landedBy ?? '', uri: key.shows.uri, instantUrl: key.shows.instantUrl,
+                paidLamports: paidSoFar(), stripped: [], earlier: true,
+            })
+            // 0. The form's earlier launches, asked about before anything is uploaded (`earlierLaunches`,
+            //    lib/launchMemo.ts). One of them has landed after all ("sent but not confirmed", an "expired" that was
+            //    wrong) — this click's own launch, or another the form made before it was changed or with another
+            //    wallet: the token is shown and nothing is sent. A transaction of ANOTHER key may still land: nothing
+            //    is uploaded and nothing is sent — two keys on their way are two tokens. A look that fails is no
+            //    answer: the click ends. The click's own launch is known here only when the click uploads nothing
+            //    (`knownLaunch`); one that will upload makes a new launch, and every earlier key is another key.
+            const known = knownLaunch(memo.current, who, quoteKey, {
+                image, banner: banner?.ok ? banner : null,
+                document: (imageUrl, bannerUrl) => { const f = fields(imageUrl, bannerUrl); const doc = f ? buildMetaJson(f) : null; return f && doc?.ok ? { name: f.name, symbol: f.symbol, json: doc.json } : null },
+            })
+            let earlier: Earlier
+            try { earlier = await earlierLaunches(memo.current, known, reads) } catch { fail('txBuildFailed'); return }
+            if (earlier.state === 'landed') { showLanded(earlier.key); return }
+            if (earlier.state === 'pending') { fail(heldKey(earlier), undefined, earlier.key.signature); return }
+            // 0b. Before anything permanent: a wallet that does not hold what a launch takes — the creation fee and the
+            //    rent — cannot launch, and would upload the files for good — or pay for them — first. A balance that
+            //    cannot be read decides nothing: the transaction's own simulation still stands before the wallet is
+            //    asked. Not asked once a click with this wallet has reached its transaction: that launch may have
+            //    landed and taken the SOL.
             if (!memo.current.reachedTransaction()) {
                 const balance = await (connection as Connection).getBalance(publicKey).catch(() => null)
                 if (balance !== null && balance < LAUNCH_NEEDS_AT_LEAST_LAMPORTS) { fail('txInsufficientFunds'); return }
@@ -261,20 +286,9 @@ export default function LaunchForm() {
             //    sends what a wallet that only signs returns (a wallet that cannot sign without sending broadcasts
             //    itself); "launched" appears only once the chain confirmed. The mint key is the form's for THIS launch: the same creator, name, symbol, document and
             //    quote get the same key on every click, so a second click cannot make a second token.
-            const launchId = [publicKey.toBase58(), f.name, f.symbol, m.url, quoteKey].join('|')
-            const triedBefore = memo.current.usedBefore(launchId)
-            const baseMint = memo.current.mintFor(launchId)
+            const launchId = launchIdOf({ creator: who, name: f.name, symbol: f.symbol, document: m.url, quote: quoteKey })
+            const baseMint = memo.current.mintFor(launchId, { uri: m.url, instantUrl: m.instantUrl })
             setSt({ k: 'busy', step: 'stepBuildTx' })
-            // An earlier click of this launch may have landed after all ("sent but not confirmed", an "expired" that was
-            // wrong): the token then exists. This click shows it and sends nothing. (A read that fails here decides
-            // nothing: the transaction is built, and its simulation refuses a mint that exists before the wallet is asked.)
-            if (triedBefore && await poolByMint(baseMint.publicKey).catch(() => null)) {
-                setSt({
-                    k: 'done', mint: baseMint.publicKey.toBase58(), sig: memo.current.signatureOf(launchId) ?? '',
-                    uri: m.url, instantUrl: m.instantUrl, paidLamports: paidSoFar(), stripped: [], earlier: true,
-                })
-                return
-            }
             const built = await launchIxs({
                 name: f.name, symbol: f.symbol, uri: m.url,
                 creator: publicKey, baseMint: baseMint.publicKey, quote: quoteKey,
@@ -282,10 +296,12 @@ export default function LaunchForm() {
             setSt({ k: 'busy', step: 'stepConfirmWallet' })
             const r = await tx.run({ instructions: built.instructions, optional: built.optional, extraSigners: [baseMint] })
             if (!r) {
-                // useTx holds the reason; shown through the form's own state
+                // useTx holds the reason; shown through the form's own state — in the form's own sentence where the
+                // ordinary one says "Reload" (`launchFailureKey`). What the run left behind goes into the form's memory:
+                // its signature, and its transaction when that may still land.
                 const d = tx.lastError.current
-                memo.current.sent(launchId, d?.signature ?? null)
-                fail(d?.key ?? 'failed', d?.params, d?.signature ?? null, d?.detail)
+                memo.current.sent(launchId, d?.signature ?? null, tx.mayLand.current)
+                fail(d ? launchFailureKey(d.key) : 'failed', d?.params, d?.signature ?? null, d?.detail)
                 return
             }
             setSt({
@@ -381,7 +397,7 @@ export default function LaunchForm() {
                 <div>
                     <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
                         <span className="muted" style={{ fontSize: 13 }}>{t('previewJsonTitle', { bytes: previewDoc.bytes })}</span>
-                        <button className="ghost" style={{ padding: '2px 10px', fontSize: 13 }} onClick={() => setShowJson(v => !v)}>
+                        <button className="ghost" style={{ padding: '2px 10px', fontSize: 13, whiteSpace: 'nowrap', flex: 'none' }} onClick={() => setShowJson(v => !v)}>
                             {showJson ? t('previewHideJson') : t('previewShowJson')}
                         </button>
                     </div>
@@ -403,7 +419,7 @@ export default function LaunchForm() {
                 )}
 
                 {/* What a launch takes out of the wallet, and what of it reaches the burn ("Launching costs about 0.075 SOL.
-                    0.045 SOL of it go to the NIPPIN burn."); the upload is in the fine print. */}
+                    0.045 SOL of it goes to the NIPPIN burn."); the upload is in the fine print. */}
                 {poolCreationFeeSol() > 0 && (
                     <p className="sub" style={{ fontSize: 13, margin: 0 }}>{t('launchFee', { total: launchTotalSol(), burn: launchBurnSol() })}</p>
                 )}
@@ -412,10 +428,12 @@ export default function LaunchForm() {
                     <button className="ghost" onClick={() => setStep('form')} disabled={st.k === 'busy'}>{t('btnBack')}</button>
                     <button onClick={launch} disabled={!ready}>
                         {st.k === 'busy'
-                            ? (tx.status.state === 'sent' ? `${t('stepConfirming')} (${tx.status.seconds}s)` : tx.status.state === 'building' ? t('stepBuildTx') : t(st.step)) + '…'
+                            ? (tx.status.state === 'signing' && tx.status.answered ? t('stepSending')   // the wallet has answered: the app is sending
+                                : (tx.status.state === 'sent' ? `${t('stepConfirming')} (${tx.status.seconds}s)` : tx.status.state === 'building' ? t('stepBuildTx') : t(st.step)) + '…')
                             : !publicKey ? t('btnConnectFirst') : t('btnStart')}
                     </button>
                 </div>
+                {st.k === 'busy' && walletSilent && <p className="hint" role="status" data-testid="tx-wallet-silent">{t('launchWalletSilent')}</p>}
             </div>
         )
     }

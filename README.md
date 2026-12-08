@@ -41,15 +41,15 @@ minutes required) and the hourly allowance (2% of the pool's quote
 reserve through a base that rises at most 5% an hour). Stars: $10 of
 NIPPIN per star into the vault's **rewards pot**, counted on the token
 for ever and weighed in Trending like the fee they cost. Trader rewards
-(bound to the trade): `reward_trade` rides on every app trade of a
-launched token and pays the app fee back — 0.45% of the trade, half the
-pool's trading fee — in NIPPIN out of the pot at the hour's highest
-NIPPIN price, proven by reading the signer's Meteora swap and the fee
-transfer out of the same transaction (the fee counts up to 0.45% of the
-swap; a bare transfer earns nothing; a CPI'd reward is refused; a thin
-hour pays nothing and the trade lands); nothing leaves the pot but
-rebates. 89 unit + 13 property tests; the app's mirror of its arithmetic
-replays the program's own tables.
+(bound to the trade): `reward_trade` rides on an app trade of a launched
+token while the trade box's light is green and pays the app fee back —
+0.45% of the trade, half the pool's trading fee — in NIPPIN out of the
+pot at the hour's highest NIPPIN price, proven by reading the signer's
+Meteora swap and the fee transfer out of the same transaction (the fee
+counts up to 0.45% of the swap; a bare transfer earns nothing; a CPI'd
+reward is refused; a thin hour pays nothing and the trade lands);
+nothing leaves the pot but rebates. 89 unit + 13 property tests; the
+app's mirror of its arithmetic replays the program's own tables.
 
 **`nippin-registry`, the data program** (`docs/registry.md`). The two
 lists — "New Token" and "Trending" — written by the launches and
@@ -82,7 +82,8 @@ everywhere), the burn panel, stars, a NIPPIN swap against the two pinned
 pools, the terms. One way to build, send and confirm a transaction: the
 riders (recording, touch, registration, claims) under a simulation
 guard, the send through the wallet, a result — confirmed, failed,
-expired — only when two endpoints agree; free RPC endpoints with
+expired — only when two endpoints agree (confirmed and failed on one
+answer where no second endpoint can be asked); free RPC endpoints with
 failover and a user field, no key anywhere; a frozen address lookup
 table that makes every rider fit. English and Chinese.
 
@@ -92,11 +93,15 @@ Node ≥ 22.6, the Rust and Solana toolchains of `docs/mainnet-guide.md`
 Part 1 for the programs.
 
 ```bash
-npm ci --ignore-scripts        # the exact packages of package-lock.json (776)
+npx -y npm@10.9.9 ci --ignore-scripts        # the exact packages of package-lock.json (777)
 (cd ops && npm ci --ignore-scripts)   # the packages of ops/ (the multisig check, the name check, the IDL tool) — the gate runs two of its scripts
 npm test                       # the gate: the type check, every test file, the config's three checks, both programs' tests, install-check
 npm run dev                    # the app on localhost against the env of .env.local
 ```
+
+The lock file is installed with npm 10: npm 11.2 and later refuse it
+(`npm ci` ends in "lock file's react@19.2.0 does not satisfy
+react@19.3.1"), and the Node of today brings npm 11.
 
 `npm test` runs `npm run typecheck` (the app, and the tests, the
 rehearsal and the adversarial run through `tsconfig.tests.json`),
@@ -133,8 +138,8 @@ tokens, ten thousand, more than one chunk), the config readback, images
 dependency; without it that file prints SKIPPED and still counts as
 passed), and the launch scripts against a lying endpoint:
 `tests/fixtures/fake-rpc.mjs` started on a random port, every script run
-as a child process the way the owner runs it, 467 checks in about twelve
-minutes — 456 on a tree without the test-id binary, where the eleven
+as a child process the way the owner runs it, 468 checks in about twelve
+minutes — 457 on a tree without the test-id binary, where the eleven
 `verify-binary` checks are skipped; it also reads every script of the
 tree once with its interpreter and runs the zip script on a toy tree of
 its own; the rehearsal snapshot against the checksums its manifest pins,
@@ -174,8 +179,8 @@ admin instruction read off the IDL and off the programs' source, a
 `getProgramAccounts`, a server, a fee line in a box), every instruction
 the app builds has the IDL's discriminator, the two languages have the
 same keys and every key is used, every `NEXT_PUBLIC_` variable the code
-reads is in the example. The 49 numeric constants the programs and the
-app share by name (28 of the money program, 21 of the registry) and
+reads is in the example. The 47 numeric constants the programs and the
+app share by name (28 of the money program, 19 of the registry) and
 twelve pinned addresses (eleven of the money program, the registry's
 DAMM migration config) are compared in `tests/stress6-burn.mts`, which
 reads the Rust source. **What a green gate may have left out:** four

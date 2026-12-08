@@ -80,7 +80,8 @@ export type Endpoint = {
  * Asked as a page at an Arweave gateway asks, none of the three gives everything:
  *   PublicNode    ten accounts in one `getMultipleAccounts` (more: HTTP 403 with a JSON-RPC error); transactions whole;
  *                 about a day and a half of history; `getBlockHeight` at `confirmed` answers the SLOT (the app does not
- *                 ask it — `isBlockhashValid` — and neither do the launch scripts).
+ *                 ask it — `isBlockhashValid`, and `getEpochInfo` where it needs the height — and neither do the launch
+ *                 scripts).
  *   Pocket        a hundred accounts, fifty on some of its nodes; most transactions WITHOUT their inner instructions,
  *                 which is where a trade is read; less history.
  *   Vibe Station  two accounts in one request (from the third on, 429); transactions whole and identical to PublicNode's;
@@ -292,8 +293,8 @@ const REST_MAX_MS = 300_000
  * would stall the read, the startup probe and, worst, the confirmation
  * poll. A stalled request counts as `down` and the next endpoint is tried;
  * the single-endpoint connections (`connectionFor`) throw. Twenty seconds:
- * longer than any honest answer measured (0.5–1.2 s), far shorter than a
- * blockhash's life (about a minute).
+ * longer than any honest answer measured (0.5–1.2 s), shorter than a
+ * blockhash's life (about half a minute: 150 blocks).
  */
 export const RPC_TIMEOUT_MS = 20_000
 let rpcTimeoutMs = RPC_TIMEOUT_MS
@@ -650,6 +651,31 @@ export function deepHistoryEndpoints(): Endpoint[] {
 export function deepHistoryResting(): boolean {
     return allEndpoints().some(e => e.deepHistory === true && !usable(e) && healthOf(e.id).state !== 'blocked' && healthOf(e.id).state !== 'wrongChain')
 }
+/** What a node answered to one `sendTransaction`: its result, or its JSON-RPC error — the code with it. */
+export type SendAnswer = { result: string } | { error: { code: number; message: string; data?: unknown } }
+/**
+ * One `sendTransaction` to ONE endpoint, with the node's answer as it gave it. web3.js's `sendRawTransaction` keeps the
+ * error's message and drops its CODE, and the code is what tells a node's refusal from any other error (`lib/tx.ts`,
+ * `REFUSAL_CODES`) — so the first send is asked here, in the words of the JSON-RPC interface: the same request web3.js
+ * makes, field for field. Resolves when the node ANSWERED in JSON-RPC, with its result or its error. Throws when there is
+ * no such answer — no connection, the timeout, an HTTP status that is not 2xx, a body that is neither: the caller reads
+ * that as no word about the transaction. The request leaves the way this endpoint's other requests leave
+ * (`connectionFor`): in its turn, under the timeout. `base64`: the signed transaction.
+ */
+export async function sendTransactionTo(e: Endpoint, base64: string, opts: { skipPreflight: boolean; maxRetries: number }): Promise<SendAnswer> {
+    const config: Record<string, unknown> = { encoding: 'base64', maxRetries: opts.maxRetries }
+    if (opts.skipPreflight) config.skipPreflight = true
+    config.preflightCommitment = opts.skipPreflight ? 'processed' : 'confirmed'
+    const init: RequestInit = { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'sendTransaction', params: [base64, config] }) }
+    const res = await inTurn(e, () => fetch(e.http, timed(init)))
+    if (!res.ok) throw new Error(`${res.status} ${res.statusText}`.trim())
+    const answer = await res.json() as { result?: unknown; error?: { code?: unknown; message?: unknown; data?: unknown } | null } | null
+    if (typeof answer?.result === 'string') return { result: answer.result }
+    const error = answer?.error
+    if (error && typeof error.code === 'number') return { error: { code: error.code, message: String(error.message ?? ''), data: error.data } }
+    throw new Error('the endpoint answered neither a result nor an error')
+}
+
 /**
  * One question to ONE endpoint, round the failover — for a read only this endpoint can answer (history the others no longer
  * hold). Its health is kept as `rpcFetch` keeps it: a 429 rests it as throttled, any other failure as down, an answer after

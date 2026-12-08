@@ -168,8 +168,8 @@ function TokenPage({ mint, noDoc }: { mint: string; noDoc: boolean }) {
                 <div className="card" style={{ marginBottom: 20 }} data-testid="token-meta">
                     {(m.category || m.tags.length > 0 || m.language) && (
                         <div className="muted" style={{ fontSize: 13, marginBottom: m.description ? 8 : 0 }}>
-                            {m.category && <span>{t('tokenCategory')}: {t(`cat_${m.category}`)}</span>}
-                            {m.tags.length > 0 && <span>{m.category ? ' · ' : ''}{t('tokenTags')}: {m.tags.map(x => '#' + x).join(' ')}</span>}
+                            {m.category && <span>{t('tokenCategory')}{t('labelSep')}{t(`cat_${m.category}`)}</span>}
+                            {m.tags.length > 0 && <span>{m.category ? ' · ' : ''}{t('tokenTags')}{t('labelSep')}{m.tags.map(x => '#' + x).join(' ')}</span>}
                             {m.language && <span>{m.category || m.tags.length > 0 ? ' · ' : ''}{m.language.toUpperCase()}</span>}
                         </div>
                     )}

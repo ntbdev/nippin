@@ -2,7 +2,7 @@
 
 import { explorerUrl } from '@/lib/constants'
 import { useT } from '@/lib/i18n'
-import { failureText, type TxStatus as Status } from '@/lib/useTx'
+import { failureText, useWalletSilent, type TxStatus as Status } from '@/lib/useTx'
 import { routeNote, type RouteNote } from '@/lib/handover'
 
 /**
@@ -11,10 +11,16 @@ import { routeNote, type RouteNote } from '@/lib/handover'
  * who closes the tab can still look it up), done, or the reason it failed
  * (with what a wallet's answer differed in, where that is the reason)
  * — and, when the simulation guard left an optional instruction out, a
- * quiet note saying which (visible, never silent).
+ * quiet note saying which (visible, never silent). Under "Confirm in your
+ * wallet…" a line appears when the wallet has not answered for a minute
+ * (`useWalletSilent`); `jitoOffered` — the panel has a "Send through Jito"
+ * box and it is not ticked — makes it the sentence that names the box.
+ * Once a wallet that only signs has answered, the line reads "Sending…"
+ * until the app's own send is out.
  */
-export default function TxStatusLine({ status, doneText }: { status: Status; doneText?: string }) {
+export default function TxStatusLine({ status, doneText, jitoOffered }: { status: Status; doneText?: string; jitoOffered?: boolean }) {
     const { t } = useT()
+    const silent = useWalletSilent(status.state === 'signing' && !status.answered)
     if (status.state === 'idle') return null
     const link = (sig: string) => (
         <a className="mono" style={{ fontSize: 12, color: 'var(--accent)' }} href={explorerUrl('tx', sig)} target="_blank" rel="noreferrer">{t('viewTx')}</a>
@@ -29,7 +35,10 @@ export default function TxStatusLine({ status, doneText }: { status: Status; don
     // a live region. The seconds that count up are kept from it.
     if (status.state === 'building') return <p className="notice" role="status" data-testid="tx-status">{t('stepBuildTx')}…</p>
     if (status.state === 'signing') return (
-        <p className="notice" role="status" data-testid="tx-status">{t('stepConfirmWallet')}…{strippedNote(status.stripped)}</p>
+        <p className="notice" role="status" data-testid="tx-status">
+            {status.answered ? t('stepSending') : <>{t('stepConfirmWallet')}…</>}{strippedNote(status.stripped)}
+            {silent && <span className="hint" style={{ display: 'block', marginTop: 6 }} data-testid="tx-wallet-silent">{t(jitoOffered ? 'txWalletSilentJito' : 'txWalletSilent')}</span>}
+        </p>
     )
     if (status.state === 'sent') return (
         <p className="notice" role="status" data-testid="tx-status">

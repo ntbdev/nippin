@@ -45,6 +45,17 @@ export function belowShown(value: number, digits: number): boolean {
     return value > 0 && value < 0.5 * 10 ** -digits
 }
 
+/**
+ * `value` cut to `digits` decimals and never rounded up — what a guaranteed minimum is written as: "At least 0.123457"
+ * must not be more than the trade carries. The app's amounts have at most fifteen significant digits at the digits it
+ * shows (lamports at six, a token's raw units at six or at two), so the figure is read to fifteen digits first — a
+ * float's tail is gone then: 1.005 is held as 1.00499999999999989 — and what is left is cut, not rounded.
+ */
+export function floorShown(value: number, digits: number): number {
+    const unit = 10 ** digits
+    return Math.floor(Number((value * unit).toPrecision(15))) / unit
+}
+
 /** Quote per token from a DAMM v2 pool's state; null when the token is on neither side. */
 export function dammPriceOf(state: PoolAccount, baseMint: PublicKey, quoteDecimals: number): number | null {
     if (state.tokenAMint.equals(baseMint)) return sqrtPriceToPrice(state.sqrtPrice, quoteDecimals)

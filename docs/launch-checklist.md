@@ -51,23 +51,26 @@ that every new terminal has it.
   the code channel). How both are made is in the tree:
   `bash scripts/make-zip.sh <a folder outside the project> <name>.zip`,
   after a green `npm test` — its header names what goes in, what stays
-  out by name and what stops it; `SHA256SUMS` is one `<sha256> ./<path>`
-  line per file in byte order, itself not listed; the same tree gives
-  the same zip.
-- `npm ci --ignore-scripts` in the project AND
+  out by name and what stops it; `SHA256SUMS` is one
+  `<sha256>  ./<path>` line per file (two spaces) in byte order, itself
+  not listed; the same tree gives the same zip.
+- `npx -y npm@10.9.9 ci --ignore-scripts` in the project AND
   `(cd ops && npm ci --ignore-scripts)` — the scripts of `ops/` have
-  their own packages and the gate runs two of them. Then `npm test`
-  green — the one gate: the twenty-three test files of `tests/` (stress,
-  differential, tx, swap, raydium, paid upload, readback, image, and the
-  launch scripts against a lying endpoint), `npm run validate` (the
-  config's three checks, a stage of the gate), the money program's 89
-  unit + 13 property tests, the registry's 25, and `install-check` FULLY
-  INSTALLED (the gate executes no instruction of either program — the
-  rehearsal below does, and both are run on the same source); both
-  programs (money, registry) built reproducibly; hashes archived beside
-  the `.so` files; the local rehearsal of step 1 run once more on the
-  final source (every phase green: init, launch, trade, graduate, usdc,
-  record, burn, stars, rewards, swap), then the adversarial run.
+  their own packages and the gate runs two of them. The lock file is
+  installed with npm 10: npm 11.2 and later refuse it (`npm ci` ends in
+  "lock file's react@19.2.0 does not satisfy react@19.3.1"), and the
+  Node of today brings npm 11. Then `npm test` green — the one gate: the
+  twenty-three test files of `tests/` (stress, differential, tx, swap,
+  raydium, paid upload, readback, image, and the launch scripts against
+  a lying endpoint), `npm run validate` (the config's three checks, a
+  stage of the gate), the money program's 89 unit + 13 property tests,
+  the registry's 25, and `install-check` FULLY INSTALLED (the gate
+  executes no instruction of either program — the rehearsal below does,
+  and both are run on the same source); both programs (money, registry)
+  built reproducibly; hashes archived beside the `.so` files; the local
+  rehearsal of step 1 run once more on the final source (every phase
+  green: init, launch, trade, graduate, usdc, record, burn, stars,
+  rewards, swap), then the adversarial run.
 - The multisig created and checked (section A); the throwaway-program
   upgrade rehearsed **on mainnet with the real devices** (section A.5:
   device 1 proposes, the Mac is off, device 2 approves — that is the test
@@ -538,11 +541,11 @@ it is. (`--bytes` also downloads every program and compares its sha256:
 
 In the shell of step 4 (the five build variables still exported), on the
 exact files: `node scripts/verify-binary.mjs` on both `.so` once more
-and `sha256sum` equal to step 4's record — **immediately before** the
-deploy, not an hour earlier (a rehearsal build after step 4 would have
-written different bytes to the same path; the rehearsal therefore builds
-into `~/rehearsal-target`, step 1). Then the deploy, both lines whole
-(the guide's 5.3 has the same two lines):
+and `shasum -a 256` equal to step 4's record — **immediately before**
+the deploy, not an hour earlier (a rehearsal build after step 4 would
+have written different bytes to the same path; the rehearsal therefore
+builds into `~/rehearsal-target`, step 1). Then the deploy, both lines
+whole (the guide's 5.3 has the same two lines):
 
 ```bash
 cd ~/nippin/burn-program
@@ -1188,11 +1191,11 @@ private log); this is the build the footer will show.
 **The export is reproducible byte for byte**: Next's build id is the
 first 21 characters of the source hash (`next.config.mjs`,
 `generateBuildId`) instead of a random string, so you, with this source,
-the lock (`npm ci --ignore-scripts`) and the day's `.env.local`, rebuild
-the same files and the same `out/SHA256SUMS` at any later time —
-measured: two builds, every file identical, in a plain tree with its own
-`node_modules` — a copy with `node_modules` linked in from elsewhere gave
-other chunk names) →
+the lock (`npx -y npm@10.9.9 ci --ignore-scripts`) and the day's
+`.env.local`, rebuild the same files and the same `out/SHA256SUMS` at
+any later time — measured: two builds, every file identical, in a plain
+tree with its own `node_modules` — a copy with `node_modules` linked in
+from elsewhere gave other chunk names) →
 **the upload** —
 `node scripts/upload-site.mjs --send --keypair <the upload wallet's key file>`
 (without `--send` nothing is uploaded and nothing is paid), a few cents,
@@ -1225,12 +1228,15 @@ and compare its hash with `out/SHA256SUMS`** (comparing the served
 would carry its own; the bytes served are what the users run. The list
 IS served, at `https://<gateway>/<A1>/SHA256SUMS` — the upload sends it
 with the files it names, so that anyone can hold a download against it)
-— three lines, with `turbo-gateway.com` for `<gateway>` (tried against a
-local copy of the export: each line ends `OK`):
+— four lines, with `turbo-gateway.com` for `<gateway>` (the folder is
+emptied first, so that no file of an earlier download stands in for one
+that did not arrive; tried against a local copy of the export: each line
+ends `OK`):
 
 ```bash
 cd ~/nippin
-while read -r h f; do curl -sSfL --create-dirs -o ~/nippin-served/"$f" "https://<gateway>/<A1>/$f"; done < out/SHA256SUMS
+rm -rf ~/nippin-served
+while read -r h f; do curl -sSfL --create-dirs -o ~/nippin-served/"$f" "https://<gateway>/<A1>/$f" || break; done < out/SHA256SUMS
 (cd ~/nippin-served && shasum -a 256 -c ~/nippin/out/SHA256SUMS)
 ```
 
@@ -1340,9 +1346,11 @@ with real wallets and small amounts, one trade each and the status line
 read after every one: (1) desktop Phantom WITHOUT "Send through Jito" —
 the wallet broadcasts, the app never sees the signed bytes; (2) desktop
 Phantom WITH "Send through Jito" ticked — the wallet signs, the app
-compares the bytes it hands back (`sameMessage`, `lib/tx.ts`); (3)
+compares the bytes it hands back (`walletEdits`, `lib/tx.ts`); (3)
 Phantom on Android through the Mobile Wallet Adapter — the bytes are
-compared on every trade there; (4) Solflare on desktop with Jito ticked.
+compared on every trade there; (4) Solflare on desktop with Jito ticked;
+(5) the Coinbase Wallet extension on desktop, one buy and one sell — it
+signs and the app sends, on every trade.
 And one address typed by hand: the app's address with `/catalog/` behind
 it — the slash at the end — must open the catalog, on every gateway the
 app is opened on (`docs/app.md`, "A path the app has no page at":
@@ -1362,8 +1370,9 @@ wallet is what this test is for: note it with the wallet and the route.
 If **"The wallet returned a different transaction from the one it was
 given, so nothing was sent …"** appears, that wallet added something the
 check does not accept (the check accepts Lighthouse assertion
-instructions and one priority fee of the wallet's own up to 0.01 SOL,
-and nothing else): nothing was sent and nothing paid — note
+instructions, one priority fee of the wallet's own up to 0.01 SOL and a
+compute-unit limit of the wallet's own in place of the app's, and
+nothing else): nothing was sent and nothing paid — note
 the wallet, its version and the route, and do not announce until the
 owner has decided (`docs/app.md`, "Transactions"). If **"Your wallet's
 own safety check stopped this transaction after it was sent …"**
@@ -1377,12 +1386,22 @@ again; if it repeats, note the wallet and its version.
 
 The moment `createdOn` and the configs become public history. **The
 first token is the device test's** (step 16): launched by you from the
-uploaded app, the four trades run on its page — and only when that test
+uploaded app, its trades run on its page — and only when that test
 has passed, the hour recorded (step 8c) and the announcement. Start the
 daily ritual; move the deploy wallet's surplus to the ops balance; shred
 the program and config keypairs. Keep `~/nippin-helper.json`: it pays the
 playbook's any-wallet payments later (a new fee wallet's two token
 accounts, recordings in a quiet hour).
+
+**A later version of the app.** The programs stay as they are; only the
+export is new. In this order: step 0 (the zip, its checksum,
+`npm test`); step 11 with the live `.env.local` (the build,
+`out/SHA256SUMS`); the app served from `out/` on this machine
+(`node scripts/serve-out.mjs`) and tried with a wallet; the upload
+(step 11's `--send`), every served file held against `out/SHA256SUMS`;
+the device test of step 16 at the gateway address of the new upload,
+before the name moves; the name pointed at the new upload through the
+multisig (section B); every page read at the name once more.
 
 ## A. The multisig itself
 

@@ -209,28 +209,31 @@ the same wallet — as in the swap box. A buy on the curve names
 what leaves the wallet in all — the typed amount and the app's share,
 which is a transfer of its own on top — in one line under the minimum
 ("In all 1.0045 SOL leave your wallet, plus the network's own fee and
-rent."); it is the sum, not a fee line. With "Send through Jito" ticked
-the tip is a transfer in the same transaction: on a SOL pool it is in
-the sum (1.0046), on a USDC pool the sentence ends "… and Jito's tip of
-0.0001 SOL" (`buyLeaves` in `lib/handover.ts`). A sell through Jito pays
-the tip beside what it receives: where it pays out SOL — a SOL pool, the
-NIPPIN swap towards SOL — the two figures of the box are less by it
-(`lessJitoTip`). The star box says "A star costs about $10 in NIPPIN,
-priced at the lowest rate of the last hour." (the terms and the fees
-text say the same of the price — "costs $10" is true at the hour's
-lowest rate only). Trades whose transaction could not be read are
-counted and said — "n trades could not be read just now and are missing
-from this list." An amount too small for the digits shown is written "<
-0.0001" or "< $0.01" in the trade list and "< 0.000001" in the trade
-box, never as "0" (`belowShown`, `lib/prices.ts`). The creator's panel
-says "Loading…" until its first read has answered. A config that could
-not be READ is a failed load ("The token could not be loaded…"), not "No
-pool found for this mint." (`poolConfigOf` throws what the endpoint
-threw; only an account that is not there is "no config"). And a sentence
-follows the language: the page, the build form and the RPC field keep
-the key of what they have to say — with its figures — and make the
-sentence when it is drawn, so an error that arose in English is Chinese
-after the switch.
+rent."); it is the sum, not a fee line. A sell says the same of what it
+keeps: "Less the network's own fee and rent." under its minimum. With
+"Send through Jito" ticked the tip is a transfer in the same
+transaction: on a SOL pool it is in the sum (1.0046), on a USDC pool the
+sentence ends "… and Jito's tip of 0.0001 SOL" (`buyLeaves` in
+`lib/handover.ts`). A sell through Jito pays the tip beside what it
+receives: where it pays out SOL — a SOL pool, the NIPPIN swap towards
+SOL — the two figures of the box are less by it (`lessJitoTip`). The
+NIPPIN swap's "at most … leaves your wallet" counts Jito's tip where SOL
+is paid in. A guaranteed minimum is rounded down on the screen, never
+up. The star box says "A star costs about $10 in NIPPIN, priced at the
+lowest rate of the last hour." (the terms and the fees text say the same
+of the price — "costs $10" is true at the hour's lowest rate only).
+Trades whose transaction could not be read are counted and said — "n
+trades could not be read just now and are missing from this list." An
+amount too small for the digits shown is written "< 0.0001" or "< $0.01"
+in the trade list and "< 0.000001" in the trade box, never as "0"
+(`belowShown`, `lib/prices.ts`). The creator's panel says "Loading…"
+until its first read has answered. A config that could not be READ is a
+failed load ("The token could not be loaded…"), not "No pool found for
+this mint." (`poolConfigOf` throws what the endpoint threw; only an
+account that is not there is "no config"). And a sentence follows the
+language: the page, the build form and the RPC field keep the key of
+what they have to say — with its figures — and make the sentence when it
+is drawn, so an error that arose in English is Chinese after the switch.
 
 **A token that carries the name NIPPIN** (`lib/nameAlike.ts`). Anyone
 can launch a token called NIPPIN, and NIPPIN is the unit the app counts
@@ -269,42 +272,43 @@ launch of this launchpad.
 ## The pot, the rebate, the stars' weight
 
 The money program's pot and rebate (`docs/program.md`) reach the app in
-five places. **The rebate rider** (`rewardRide`, `lib/burn.ts`): every
-buy and sell of a launched token — on the curve (`rideAlong`,
-`lib/dbc.ts`) and in the DAMM pool (`dammSwapIxs`, `lib/damm.ts`) —
-carries `reward_trade` after the recording, optional under the
-simulation guard like the claims; it names the traded token's DBC pool
-(`launch_pool`, the program's proof that the swap is one of ours). The
-IDEMPOTENT creation of the trader's NIPPIN associated account rides
-first with every reward — a no-op when the account exists, the trader's
-own rent (≈ 0.0015 SOL once on mainnet, their account to keep) when it
-does not — the reward depends on it, and the creation is there for the
-reward alone (`Optional.onlyFor`, `lib/tx.ts`): stripped reward,
-stripped creation, no rent for nothing. A trade built while the box's
-light is red carries neither the reward nor the creation (`tradeIxsFor`,
-`rebate: false` — the light known to be red; open, or not read yet, both
-ride). The program pays nothing instead of failing in a thin hour, so
-the rider is stripped only by size, by a real refusal (a USDC trade
-without the fee wallet's USDC account: no fee, no rebate —
-`optional_reward` in the note) or with every other rider when the guard
-sends the trade bare. The NIPPIN swap and the stars carry no reward. The
-guard takes one endpoint's word (`lib/tx.ts`): "Riders under the
-simulation guard", below. **The light** beside Buy and Sell
-(`BuySell.tsx`): green "Rebate on · pot n NIPPIN" when the pot exists
-and holds NIPPIN, the pool prices and the hour carries thirty recorded
-minutes (`rebateOpen`); red "No rebate · pot closed" otherwise, whatever
-the reason; read with the burn state every 20 s. The green light adds "·
-paid at N% of the current price" whenever N is below 100
-(`rebateShareOf`): the rebate is the fewest NIPPIN that any of the
-hour's recorded readings or the live one gives, so one minute recorded
-at a pumped price lowers every rebate of the following hour.
+five places. **The rebate rider** (`rewardRide`, `lib/burn.ts`): a buy
+or sell of a launched token — on the curve (`rideAlong`, `lib/dbc.ts`)
+and in the DAMM pool (`dammSwapIxs`, `lib/damm.ts`) — carries
+`reward_trade` after the recording while the box's light is green,
+optional under the simulation guard like the claims; it names the traded
+token's DBC pool (`launch_pool`, the program's proof that the swap is
+one of ours). The IDEMPOTENT creation of the trader's NIPPIN associated
+account rides first with every reward — a no-op when the account exists,
+the trader's own rent (≈ 0.0015 SOL once on mainnet, their account to
+keep) when it does not — the reward depends on it, and the creation is
+there for the reward alone (`Optional.onlyFor`, `lib/tx.ts`): stripped
+reward, stripped creation, no rent for nothing. A trade built while the
+box's light is red carries neither the reward nor the creation
+(`tradeIxsFor`, `rebate: true` only — the light known to be green; red,
+or not read yet, neither rides: a trader is not charged the account's
+rent for a rebate the program would pay as nothing). The program pays
+nothing instead of failing in a thin hour, so the rider is stripped only
+by size, by a real refusal (a USDC trade without the fee wallet's USDC
+account: no fee, no rebate — `optional_reward` in the note) or with
+every other rider when the guard sends the trade bare. The NIPPIN swap
+and the stars carry no reward. The guard takes one endpoint's word
+(`lib/tx.ts`): "Riders under the simulation guard", below. **The light**
+beside Buy and Sell (`BuySell.tsx`): green "Rebate on · pot n NIPPIN"
+when the pot exists and holds NIPPIN, the pool prices and the hour
+carries thirty recorded minutes (`rebateOpen`); red "No rebate · pot
+closed" otherwise, whatever the reason; read with the burn state every
+20 s. The green light adds "· paid at N% of the current price" whenever
+N is below 100 (`rebateShareOf`): the rebate is the fewest NIPPIN that
+any of the hour's recorded readings or the live one gives, so one minute
+recorded at a pumped price lowers every rebate of the following hour.
 **The tile** on Burn & Earn and **the Verify line** show the pot's
 balance (above). **Trending** sorts by the registry's meter plus the
 stars' weight — the lamports the stars cost, decayed with the meter's
 24-hour half-life, read off the star account and brought to now with the
 registry's `decayBig` (`lib/catalog.ts`, `trendScore`); the catalog's
-volume column stays the meter alone and "Stars" the count.
-**The wording**: the star box says "The NIPPIN goes into the vault", the
+volume column stays the meter alone and "Stars" the count. **The
+wording**: the star box says "The NIPPIN goes into the vault", the
 "Trader rewards" paragraphs appear (the pot "a NIPPIN account of its
 own", the star's weight "about $1,400 of trading" computed from the
 meter's 0.72%); the star button reads "Give … NIPPIN for n ★". The
@@ -418,13 +422,22 @@ in view — but never so low that the terms have no room: the text box
 keeps six lines (`min-height`), a low window is wider so that the foot's
 sentence takes two lines, and on an upright phone the logo gives way
 before the terms do: there the window is 86% of the screen's width (340
-px at most) and 46% of its height, 300 px at least. The text box is a
-stop for the keyboard and has a name (`tabIndex`, a region called by the
-terms' title, an outline when the keyboard is on it): Page Down and End
-move it to its end, which is what opens the box and the button — the
-gate can be passed without a pointer. The window is deliberately plain
-(the system font, one-pixel borders, one button); the app behind it has
-the game look.
+px at most) and 46% of its height, 300 px at least. The heights that
+follow the window — the gate's, the lobby picture's, the opened Verify
+card's — are written in `vh`, and in `dvh` inside `@supports`: a browser
+without `dvh` (Chrome and Android's WebView before 108, Safari before
+15.4) keeps the `vh` rule. The build stops when a built style sheet
+holds a length in `dvh` outside `@supports (height: 100dvh)`
+(`scripts/upload-site.mjs`). A browser that cannot read the app's
+scripts at all (Safari before 16.4, Chrome before 94) shows one line in
+both languages instead of an empty page: "This browser is too old for
+this app. Please update it, or open this page in a current browser."
+The text box is a stop for the keyboard and has a name (`tabIndex`, a
+region called by the terms' title, an outline when the keyboard is on
+it): Page Down and End move it to its end, which is what opens the box
+and the button — the gate can be passed without a pointer. The window is
+deliberately plain (the system font, one-pixel borders, one button); the
+app behind it has the game look.
 
 Remembered per browser: the click stores the fine print's fingerprint
 (`FINE_PRINT_MARK` — every key with its figures, the sentence the reader
@@ -556,7 +569,9 @@ claim, burn, star, swap):
   — after the wallet wherever the wallet can sign without sending —
   `SetComputeUnitLimit` from a simulation (without it the runtime
   reserves 200,000 CU per instruction and the per-account ceiling
-  collapses), the frozen lookup table when it can be read.
+  collapses), the frozen lookup table when it can be read. The finished
+  message — that limit in it — is simulated once more before the wallet
+  is asked; an error there stops the transaction, and nothing is signed.
 - **Riders under the simulation guard.** The recording of the NIPPIN
   pool's price, the registry's `register`/`touch`, the fee claims, the
   LP claims and the rebate out of the pot (the trader's NIPPIN account
@@ -607,52 +622,75 @@ claim, burn, star, swap):
   explicitly (never inferred from the URL), so the wallet broadcasts
   through its own node. Signer-only wallets sign and the app sends the
   raw bytes through the endpoint list. Jito as an option: the bundle
-  only (`bundleOnly=true`), and when the block engine cannot be reached
-  or refuses the request the same signed bytes go through our endpoint
-  and the status line says so — while the transaction confirms and,
-  beside "Bought." on the line that stays; not beside a failure, where
-  no tip was paid (`routeNote`, `lib/handover.ts`; a bundle that is
-  accepted and never lands simply expires). A send through our endpoints
-  that throws is read as one of two things: the endpoint *answered* with
-  a refusal of its own — the next endpoint is asked, and when every one
-  refuses and Jito was not tried, nothing was sent anywhere and the
-  reader sees the endpoint's words (`sendRefused` → "The RPC endpoints
-  refused the transaction: … Nothing was sent."); or there was no answer
-  at all (a timeout, a network error, a 5xx, a block engine whose answer
-  could not be read) — the bytes may be out, so the transaction goes on
-  to the confirmation with its signature (route `unacknowledged`, the
-  status line: "no endpoint acknowledged it — waiting to see whether it
-  lands") and ends in confirmed or expired truthfully. Proof:
-  `tests/app-money.test.mts`.
+  only (`bundleOnly=true`), and when the block engine does not answer
+  within ten seconds (`JITO_TIMEOUT_MS`), cannot be reached or refuses
+  the request the same signed bytes go through our endpoint and the
+  status line says so — while the transaction confirms and, beside
+  "Bought." on the line that stays; not beside a failure, where no tip
+  was paid (`routeNote`, `lib/handover.ts`; a bundle that is accepted
+  and never lands simply expires). A refusal the block engine has
+  answered is not "the bytes may be out": when every endpoint refuses as
+  well, nothing was sent. A send through our endpoints that fails is
+  read as one of two things: the endpoint *answered* with a refusal of
+  its own — the next endpoint is asked, and when every one refuses,
+  nothing was sent anywhere and the reader sees the endpoint's words
+  (`sendRefused` → "The RPC endpoints refused the transaction: … Nothing
+  was sent."); or there was no such answer (a timeout, a network error,
+  a 5xx, an error that is no refusal, a block engine that did not answer
+  or whose answer could not be read) — the bytes may be out, so the
+  transaction goes on to the confirmation with its signature (route
+  `unacknowledged`, the status line: "no endpoint acknowledged it —
+  waiting to see whether it lands") and ends in whatever verdict the
+  confirmation reaches — confirmed, landed and failed, expired, or "sent
+  but not confirmed". Proof: `tests/app-money.test.mts`, and every
+  combination of the block engine and three endpoints in
+  `tests/endpoints.test.mts`.
 - **Confirm** — the app's own polling of `getSignatureStatuses`: success
   only on `confirmed`/`finalized` with `err === null`; failure on `err`;
   **both verdicts only when a second endpoint sees the same** (a lying
-  "failed" invites a second buy; with one endpoint in the list the one
-  answer must suffice; three disagreements end in the unknown verdict —
-  the reader sees "The transaction was sent but was not confirmed in
-  time. Look it up before trying again — it may still land." with the
-  signature); "expired" only when two endpoints say the blockhash is
-  invalid (`isBlockhashValid`) and neither knows the signature; never a
-  second transaction and never a second signature asked for (the same
-  bytes do go out again, next point); the signature polled is the one IN
-  the signed bytes (`signatureOf`), never what an endpoint or the block
-  engine answered; it is reported while uncertain, so the user can look
-  it up instead of paying twice. Success is reported after the status,
-  not after the signature. A status below `confirmed` is no verdict in
-  either direction (the fork a `processed` error sits on can be
-  dropped).
+  "failed" invites a second buy; with one endpoint in the list, or when
+  no second one can be reached, the one answer must suffice; three
+  disagreements end in the unknown verdict — the reader sees "The
+  transaction was sent but was not confirmed in time. Look it up before
+  trying again — it may still land." with the signature); "expired" only
+  when two endpoints say the blockhash is invalid (`isBlockhashValid`)
+  and neither knows the signature; never a second transaction and never
+  a second signature asked for (the same bytes do go out again, next
+  point); the signature polled is the one IN the signed bytes
+  (`signatureOf`), never what an endpoint or the block engine answered;
+  it is reported while uncertain, so the user can look it up instead of
+  paying twice. Success is reported after the status, not after the
+  signature. A status below `confirmed` is no verdict in either
+  direction (the fork a `processed` error sits on can be dropped).
 - **The app's own send goes out again until the verdict**
   (`RESEND_EVERY_MS`): where the app broadcast the signed bytes itself —
   a wallet that only signs, the Mobile Wallet Adapter on Android always,
-  the fallback from Jito — the same bytes are sent to every usable
-  endpoint again every 4.5 seconds for as long as the confirmation has
-  no word of the signature, and never after a verdict. The same signed
-  bytes can execute once only, however often they are sent. Each send
-  asks the node for no retries of its own (`maxRetries: 0`), so nothing
-  goes on being sent after the app has its verdict. Not repeated: what a
-  wallet broadcast (the app never held the bytes) and what Jito took
-  (those bytes stay out of the public mempool). Proof:
-  `tests/app-transactions.test.mts`, section 6.
+  the fallback from Jito — the same bytes are sent again to every
+  endpoint that was usable at the first send — one round at a time, the
+  next no sooner than 4.5 seconds after the last began — for as long as
+  the confirmation has no word of the signature, and never after a
+  verdict. The same signed bytes can execute once only, however often
+  they are sent. Each send asks the node for no retries of its own
+  (`maxRetries: 0`), so nothing goes on being sent after the app has its
+  verdict. The app's first send asks for the node's preflight
+  (`skipPreflight: false`), endpoint after endpoint until one takes the
+  bytes: an endpoint whose preflight fails the transaction refuses it,
+  and when every endpoint refuses, nothing was sent. The repeats go to
+  every endpoint without the preflight — they are the same bytes, and
+  their answers decide nothing — unless an endpoint has refused the
+  bytes at its preflight: then the repeats ask for it too, and what a
+  node has refused is not pushed past it. A refusal is the node's
+  preflight failure, a failed signature check or invalid parameters
+  (JSON-RPC −32002, −32003, −32602); any other error a node answers is
+  no word about the bytes, and the node stays in use — one that gives no
+  answer at all rests like after any failed request. A node that answers
+  that the transaction has already been processed has not refused it:
+  the bytes are out, and the confirmation decides. Jito's block engine
+  takes the bytes without a preflight. Not repeated: what a wallet
+  broadcast (the app never held the bytes) and what Jito took (those
+  bytes stay out of the public mempool). Proof:
+  `tests/app-transactions.test.mts`, section 6, and
+  `tests/endpoints.test.mts`, section 7b.
 - **A quote is fifteen seconds old at most** (`lib/quoteAge.ts`): the
   trade panel and the swap drop a quote after `QUOTE_MAX_AGE_MS` and
   refuse to send one that is older — its minimum is that of the moment
@@ -663,7 +701,9 @@ claim, burn, star, swap):
   the time the transaction was ready. Nothing was sent — calculate the
   price again." before anything is simulated or signed. The fifteen
   seconds end where the wallet opens: how long it stands open is the
-  reader's.
+  reader's. While a transaction of the box is on its way — from the
+  click to its verdict — the quote on the screen is neither dropped nor
+  called old.
 - **What a box says in the odd case.** A trade that gives nothing — or
   whose guaranteed minimum is nothing — is refused with the swap box's
   sentence ("Too small: nothing would come out after the fees."), on the
@@ -757,7 +797,8 @@ claim, burn, star, swap):
   (the Mobile Wallet Adapter on Android, always); on the preferred
   `solana:signAndSendTransaction` path the wallet broadcasts itself and
   hands back only a signature, which nothing can compare before the
-  send. The check accepts two additions and nothing else. One is
+  send. The check accepts two additions and one replacement, and nothing
+  else. One is
   Phantom's documented guard — Lighthouse assertion instructions
   (program `L2TExMF…`, variant index 2 and above; its memory writes, 0
   and 1, are refused) appended at signing, "the transaction onchain will
@@ -770,23 +811,48 @@ claim, burn, star, swap):
   (docs.phantom.com, "Solana priority fees"; on the trades it was seen
   on, sent by Phantom for this app on mainnet, it stood behind the app's
   compute-unit limit, at 2,500,000 micro-lamports a unit, the limit
-  untouched). It is accepted
-  up to 0.01 SOL for the whole transaction
-  (`MAX_WALLET_PRIORITY_FEE_LAMPORTS`: the price times the limit the app
-  set, rounded up as the chain does); above that, a second price, or any
-  other change to the compute budget — the app's limit, a heap frame, a
-  loaded-data limit — is refused. With both taken out, every instruction
-  of ours must be in place and unchanged, in its order, under the same
-  payer and blockhash, with no signer added. A wallet holds the key and
+  untouched). It is accepted up to 0.01 SOL for the whole transaction
+  (`MAX_WALLET_PRIORITY_FEE_LAMPORTS`: the price times the limit the
+  transaction carries, rounded up as the chain does); above that, a
+  second price, a second limit, a limit below the app's measured
+  consumption, or any other change to the compute budget — a heap frame,
+  a loaded-data limit — is refused. The replacement is the compute-unit
+  limit: a wallet may put its own in the place of the app's, when it is
+  not below what the app's simulation consumed and not above the
+  network's 1,400,000. Solflare does (1.5 times what its own simulation
+  used) and the OKX extension (4 times) — seen on mainnet, on trades of
+  this app. With the additions taken out, every instruction of ours —
+  the limit as the app set it or as the wallet replaced it — must be in
+  place and unchanged, in its order, under the same payer and blockhash,
+  with no signer added. A wallet holds the key and
   needs no such trick, so this is a guard against a bug or an extension
   in the wallet's place, not against the wallet.
+- **A wallet that stays silent**: when the wallet has been asked and has
+  not answered for 60 seconds (`WALLET_SILENT_AFTER_MS`), a line appears
+  under "Confirm in your wallet…" — the sentence that names "Send through
+  Jito" where the panel has that box and it is not ticked (the trade
+  box, the swap), the one without it where that box is ticked and on
+  the claim, the stars and the burn (`txWalletSilentJito`,
+  `txWalletSilent`), and on the launch form its own, which names the
+  reload as the last way and what it costs: the files are uploaded
+  again (`launchWalletSilent`). The app goes on waiting; the line
+  changes nothing in the transaction. Once a wallet that only signs has
+  answered, the line reads "Sending…" until the app's own send is out.
+  Seen: one wallet's Android app that took a trade it was to send itself
+  and neither sent it nor answered.
 - **One run at a time, and the build inside it**: a panel hands its
   builder to the run (`useTx`, `build`), so the reads a builder makes —
   a second or more on a slow endpoint — happen behind a guard and the
   "Building the transaction" status. A second click sends nothing, and a
   read that fails while building is reported as "could not be prepared …
-  Nothing was sent" (`txBuildFailed`). The notice at the top of the page
-  reads a decline the way the send path does (`walletErrorKey`).
+  Nothing was sent" (`txBuildFailed`). While a transaction of a box is
+  on its way, the buttons that would clear its status line — Buy and
+  Sell, the swap's pairs and directions, the currency a star is paid in
+  — are disabled. The notice at the top of the page reads a decline the
+  way the send path does (`walletErrorKey`) and says nothing of a
+  transaction the wallet did not sign or send: the panel that asked for
+  it says so in its own sentence, and a notice still standing up there
+  from an earlier answer is taken down (`walletNotice`).
 - **The quote carries its inputs**: the button sends only when the pair,
   the side, the amount, the slippage and the pool on the screen are the
   ones the quote was computed for; the market is re-read right before
@@ -1068,15 +1134,35 @@ wallet's in-app browser — those open a page as the whole window.
   its own creation fee into the vault and registers the token. Cost to
   the creator: the 0.05 SOL creation fee (Meteora keeps 10%, 90% is
   burned) plus about 0.025 SOL of rent. A wallet that holds less than
-  the creation fee and 0.01 SOL is told so before any file is uploaded
-  (`txInsufficientFunds`; on the form's first click — a later click may
-  follow a launch that landed and took the SOL). A launch tried again is
-  the same launch (`lib/launchMemo.ts`): the form keeps what it has
-  uploaded and the mint keys it has made for as long as it lives, so a
-  second click on an unchanged form uploads nothing and signs with the
-  same key — it creates the same token or nothing — and when an earlier
-  attempt has landed after all ("sent but not confirmed"), the click
-  finds the token and shows it instead of sending.
+  that — the creation fee and the rent, 0.075 SOL — is told so before
+  any file is uploaded (`txInsufficientFunds`; on the form's first click
+  — a later click may follow a launch that landed and took the SOL). A
+  launch tried again is the same launch (`lib/launchMemo.ts`): the form
+  keeps what it has uploaded and the mint keys it has made for as long
+  as it lives, so a second click on an unchanged form uploads nothing
+  and signs with the same key — it creates the same token or nothing.
+  Before a click uploads or builds anything, the form looks for the
+  token of every key whose transaction left the app on this page — after
+  an edit of the form too, and after a change of wallet — and shows it
+  instead of sending; a look that fails is repeated, never taken for "no
+  token". The token found is shown with a link to its transaction only
+  where that transaction is certain: one transaction of the key alone
+  could still land when its run ended, and its signature is known.
+  Otherwise the card links no transaction. A reload would lose the keys,
+  so the form's failures have sentences of their own: "Do not reload
+  this page: press Launch again here. The same token address is used, so
+  no second token can be created." While an earlier transaction of the
+  form may still land — it was sent, is neither confirmed nor failed,
+  and its blockhash is still valid — a click with another key uploads
+  nothing and sends nothing: "Your earlier attempt may still go through,
+  so nothing was sent now. Wait a moment, then press Launch again." That
+  it can no longer land takes two endpoints, each past the transaction's
+  last block and calling its blockhash no longer valid — the form asks
+  them itself, also about an attempt that ended "expired", a verdict
+  that rests on the blockhash alone — and the look for the token is then
+  read at their slot or later (`earlierLaunches`, `lib/launchMemo.ts`;
+  `launchReads`, `lib/dbc.ts`). Where fewer than two endpoints answer,
+  the form says that this cannot be checked (`launchEarlierUnchecked`).
 - **Trade on the curve**: the DBC swap with the app's 0.45% fee (on buys
   on top of the amount, on sells taken out of the proceeds; the fee
   wallet's token account *of the trade's currency* is Meteora's referral
@@ -1168,7 +1254,7 @@ amount, the minimum at your slippage, in the pool and swap boxes a
 price-impact warning above 1% (the curve box has none: a bonding curve's
 slope is the price) — and nothing about fees; the launch form says what
 a launch takes out of the wallet and what of it reaches the burn —
-"Launching costs about 0.075 SOL. 0.045 SOL of it go to the NIPPIN
+"Launching costs about 0.075 SOL. 0.045 SOL of it goes to the NIPPIN
 burn." (`launchTotalSol`, `launchBurnSol`, the figures from the
 constants) — and a buy on the curve names the sum that leaves the wallet
 (the token page, above). The launch's rent and the paid upload route are
@@ -1229,9 +1315,14 @@ lists, the decoders), `tests/differential.mts` (3,002 random cases:
   SOL leaves no record (`txInsufficientFunds`); a paid upload that
   cannot be STARTED — the service does not answer as expected before any
   payment — has a sentence of its own, "…Nothing was paid."
-  (`arweavePaidNotStarted`). Proof: `tests/arweave-paid.test.mts` (55
-  checks against a fake service) and `tests/app-money.test.mts`; the
-  live proof is `scripts/arweave-paid-probe.mjs`.
+  (`arweavePaidNotStarted`); a transfer the wallet does not sign is the
+  wallet's and is said so: a decline, read the way every send reads one
+  (`isRejection`), is "The payment was declined in the wallet…"
+  (`arweavePaidDeclined`), anything else "The wallet did not sign the
+  payment, so nothing was paid…" (`arweavePaidNotSigned`). Proof:
+  `tests/arweave-paid.test.mts` (61 checks against a fake service) and
+  `tests/app-money.test.mts`; the live proof is
+  `scripts/arweave-paid-probe.mjs`.
 - **The body goes out whole** (`withWholeBodies`): the upload library
   hands `fetch` the signed data item as a stream and decides by the
   browser's name whether that can be sent — a user agent with "Safari"
@@ -1368,8 +1459,19 @@ pool's own accounts cannot be known in advance.
 
 ## Wallets — `components/Providers.tsx`
 
-Two adapters, Phantom and Solflare, directly (not the `-wallets`
-bundle); the Wallet Standard for everything else that registers itself.
+Three adapters, Phantom, Solflare and Coinbase, directly (not the
+`-wallets` bundle) — the Coinbase extension offers Solana only through a
+provider of its own and registers with no standard; the Wallet Standard
+for everything else that registers itself. On a phone or a tablet the
+wallet window carries one sentence of the app's own under its list —
+"Your wallet is not listed? Open this page in the browser of your wallet
+app." (`walletNotListed`, in the page's language): in a phone's browser
+only the wallets that answer there have an entry, and every other wallet
+is reached in its own app's browser. A wallet picked from the window
+that cannot answer in this browser is said at once ("No wallet found in
+this browser. …"), and the button goes back to "Connect Wallet": the
+window stays in reach without a reload. The notice goes when a wallet
+has connected.
 No auto-connect on a shared origin. The wallet decides where to
 broadcast.
 
@@ -1386,11 +1488,11 @@ it is served at `…/<txId>/SHA256SUMS` — and it is **reproducible byte
 for byte**: Next's build id is the first 21 characters of the source
 hash (`next.config.mjs`, `generateBuildId`) instead of a random string
 per build, so whoever has the source, the lock
-(`npm ci --ignore-scripts`) and the build's `NEXT_PUBLIC_*` values
-rebuilds the same files and the same `out/SHA256SUMS` (two builds give
-the same files). The footer's source hash tells which source a build came
-from; `SHA256SUMS` binds the files a gateway serves, for anyone who
-downloads them.
+(`npx -y npm@10.9.9 ci --ignore-scripts`) and the build's
+`NEXT_PUBLIC_*` values rebuilds the same files and the same
+`out/SHA256SUMS` (two builds give the same files). The footer's source
+hash tells which source a build came from; `SHA256SUMS` binds the files
+a gateway serves, for anyone who downloads them.
 
 **A path the app has no page at** (`lib/lostPath.ts`): every page sits
 at the app's root and asks for its scripts next to itself, so the
@@ -1435,6 +1537,7 @@ in each of those ways — status 404, status 200, status 200 with
 and under a gateway path (at status 200 twenty times of twenty), and a
 copy under a folder of its own stays where it is. Seen at `nippin.ar.io`
 as well: `/catalog/` arrives at the catalog. (The guard's lines stand
-after thirteen of the page's script elements in the head, where the build
-puts them; a file that failed before those lines were read would not be
-counted. That happened in none of the runs.)
+after the script elements of the page's head — fourteen to seventeen of
+them, by the page — where the build puts them; a file that failed before
+those lines were read would not be counted. That happened in none of the
+runs.)
